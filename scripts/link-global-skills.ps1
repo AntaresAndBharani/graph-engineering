@@ -23,6 +23,7 @@ $SharedSkills = @(
     "agy-architect-review",
     "architect-council-review",
     "claude-architect-review",
+    "e2e-sdlc",
     "provision-story",
     "quick-fix",
     "user-story-refining"
@@ -52,6 +53,11 @@ foreach ($name in $SharedSkills) {
     # Mirror directory contents, excluding temporary cache files
     robocopy $source $target /MIR /XD __pycache__ /NJH /NJS /NDL /NC /NS | Out-Null
     Write-Host "synced   $name -> $target"
+
+    $legacyStandalone = Join-Path $HOME ".gemini\config\skills\$name"
+    if (Test-Path -LiteralPath $legacyStandalone) {
+        Write-Warning "Legacy standalone skill copy still exists at '$legacyStandalone'. Remove it so Antigravity discovers only the mirrored skill in '$target'."
+    }
 }
 
 # Global, operator-editable skill configs. Stored outside skills/ so /MIR never overwrites them;
