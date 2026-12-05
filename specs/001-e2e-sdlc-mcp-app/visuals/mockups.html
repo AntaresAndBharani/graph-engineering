@@ -1,0 +1,2014 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>e2e-sdlc MCP App — Interactive Multi-Surface UI/UX Prototype (001-e2e-sdlc-mcp-app)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-6">
+  <div id="app" class="max-w-6xl mx-auto space-y-5"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =========================================================================
+      // 1. Canonical Spec-Kit Data, Golden Vectors & Fixtures
+      // =========================================================================
+
+      const MILESTONE_DEFS = [
+        { id: "0", label: "Pre-Flight & Discovery", short: "Pre-Flight", optional: false, rule: "Completed iff .specify/ directory exists at repo root." },
+        { id: "1", label: "Requirement Discovery (/grill-me)", short: "Grill-Me", optional: false, rule: "In-memory discovery; inferred completed once Phase 3 spec.md exists, or live via report_sdlc_phase (feature_dir == '' scoped to 0..2)." },
+        { id: "2", label: "Governance (constitution)", short: "Constitution", optional: false, rule: "Completed iff .specify/memory/constitution.md exists with zero [ALL_CAPS] unfilled template markers." },
+        { id: "3", label: "Feature Spec (specify)", short: "Specify", optional: false, rule: "Completed iff <feature_dir>/spec.md exists and is non-empty." },
+        { id: "4", label: "Spec Clarification (clarify)", short: "Clarify", optional: true, rule: "Skipped under --no-optionals; completed if spec.md contains ## Clarifications or plan.md exists." },
+        { id: "5", label: "Technical Plan (plan)", short: "Plan", optional: false, rule: "Completed iff <feature_dir>/plan.md exists and is non-empty." },
+        { id: "5.5", label: "Visual Gate (architecture & mockups)", short: "Visual Gate", optional: false, isGate: true, rule: "Skipped under --no-visuals; waiting_approval (never stale!) if architecture.html exists without Phase 6/7 artifacts; completed once Phase 6/7 exists." },
+        { id: "6", label: "Quality Checklist (checklist)", short: "Checklist", optional: true, rule: "Skipped under --no-optionals; completed iff checklists/ contains non-requirements.md checklist or tasks.md exists alongside requirements.md." },
+        { id: "7", label: "Task Breakdown (tasks)", short: "Tasks", optional: false, rule: "Completed iff <feature_dir>/tasks.md exists and parses >= 1 task checkboxes." },
+        { id: "8", label: "Cross-Artifact Analysis (analyze)", short: "Analyze", optional: true, rule: "Skipped under --no-optionals; completed when tasks.md has >= 1 completed task [x]/[X]." },
+        { id: "9", label: "Implementation (implement)", short: "Implement", optional: false, rule: "Completed when all tasks [x] == total (>0); in_progress when completed > 0; idle otherwise." },
+        { id: "10", label: "Convergence (converge)", short: "Converge", optional: true, rule: "Skipped under --no-optionals; completed when PR exists/merged or telemetry reports converged while Phase 9 is completed." },
+        { id: "11", label: "PR & CI Verification", short: "PR & CI", optional: false, rule: "Completed when pr.state in {open, merged} (and CI passing if --watch-ci); in_progress if CI pending/failing under --watch-ci." }
+      ];
+
+      const GOLDEN_VECTORS = [
+        {
+          id: "vec1",
+          label: "Vector 1: Full + Flags",
+          config: { mode: "full", swarm: true, council: true, boost: true, auto_approve: false, no_visuals: false, watch_ci: true, prompt_mode: "inline", prompt_text: "Build MCP App", prompt_file: "" }
+        },
+        {
+          id: "vec2",
+          label: "Vector 2: --no-optionals Conflict",
+          config: { mode: "no_optionals", swarm: true, council: true, boost: true, auto_approve: true, no_visuals: false, watch_ci: false, prompt_mode: "inline", prompt_text: "Fast fix", prompt_file: "" }
+        },
+        {
+          id: "vec3",
+          label: "Vector 3: Escaping Stress",
+          config: { mode: "full", swarm: false, council: false, boost: false, auto_approve: false, no_visuals: false, watch_ci: false, prompt_mode: "inline", prompt_text: 'Add "MCP"\nUse `uv` & C:\\repo', prompt_file: "" }
+        },
+        {
+          id: "vec4",
+          label: "Vector 4: Prompt File w/ Spaces",
+          config: { mode: "full", swarm: false, council: false, boost: false, auto_approve: false, no_visuals: true, watch_ci: false, prompt_mode: "file", prompt_text: "", prompt_file: "docs/my prompt spec.md" }
+        }
+      ];
+
+      const DEFAULT_PRESETS = [
+        {
+          id: "full-quality-gate",
+          name: "Full Quality Gate",
+          updated_at: "2026-12-05T09:15:00Z",
+          config: { mode: "full", swarm: true, council: true, boost: true, auto_approve: false, no_visuals: false, watch_ci: true, prompt_mode: "inline", prompt_text: "Build MCP App", prompt_file: "" }
+        },
+        {
+          id: "fast-core-delivery",
+          name: "Fast Core Delivery",
+          updated_at: "2026-12-05T08:40:00Z",
+          config: { mode: "no_optionals", swarm: false, council: false, boost: false, auto_approve: true, no_visuals: false, watch_ci: false, prompt_mode: "inline", prompt_text: "Fix flaky unit test", prompt_file: "" }
+        },
+        {
+          id: "headless-spec-file",
+          name: "Headless Spec File",
+          updated_at: "2026-12-04T19:10:00Z",
+          config: { mode: "full", swarm: true, council: false, boost: false, auto_approve: true, no_visuals: true, watch_ci: true, prompt_mode: "file", prompt_text: "", prompt_file: "docs/my prompt spec.md" }
+        }
+      ];
+
+      const REPOS = [
+        {
+          path: "C:\\workspaces\\graph-engineering",
+          name: "graph-engineering",
+          last_opened_at: "2026-12-05T10:20:00Z",
+          spec_kit: { initialized: true, active_feature_dir: "specs/001-e2e-sdlc-mcp-app", feature_source: "feature_json", available_features: ["specs/001-e2e-sdlc-mcp-app", "specs/000-orchestrator-core"] },
+          git: { is_git_repo: true, branch: "feat/001-e2e-sdlc-mcp-app", dirty: true, changed_files: 2, ahead: 1, behind: 0 },
+          pr: { state: "none", number: null, title: null, url: null, ci_rollup: "none", checks_total: 0, checks_passed: 0, checks_failed: 0, checks_pending: 0, cached_at: "2026-12-05T10:21:48Z", status_reason: "No open PR yet for feat/001-e2e-sdlc-mcp-app" },
+          tasks_progress: { total: 5, completed: 3, percent: 60 },
+          telemetry: { run_id: "run-20261205-a9f2", status: "running", stale: false, heartbeat_age_minutes: 1, flags: ["--full", "--swarm", "--council", "--boost", "--watch-ci"], current_phase: "9", note: "Implementing CockpitView & LauncherView React components" },
+          phase_statuses: {
+            "0": { status: "completed", source: "inferred", detail: ".specify/ directory present", updated_at: "10:01Z" },
+            "1": { status: "completed", source: "inferred", detail: "Spec requirements verified via Grill-Me", updated_at: "10:04Z" },
+            "2": { status: "completed", source: "inferred", detail: "constitution.md v1.0.0 (0 [ALL_CAPS] markers)", updated_at: "10:05Z" },
+            "3": { status: "completed", source: "inferred", detail: "specs/001-e2e-sdlc-mcp-app/spec.md (US1..US5, FR-001..022)", updated_at: "10:09Z" },
+            "4": { status: "completed", source: "inferred", detail: "## Clarifications section present (3 decisions encoded)", updated_at: "10:11Z" },
+            "5": { status: "completed", source: "inferred", detail: "plan.md + Boost + 7 Council compromises adopted", updated_at: "10:15Z" },
+            "5.5": { status: "completed", source: "inferred", detail: "Approved at 42m pause — waiting_approval never marked stale; superseded by Phase 6/7 artifacts", updated_at: "10:17Z" },
+            "6": { status: "completed", source: "inferred", detail: "checklists/requirements.md + domain checklist verified", updated_at: "10:18Z" },
+            "7": { status: "completed", source: "inferred", detail: "tasks.md parsed (5 tasks across 4 slices)", updated_at: "10:19Z" },
+            "8": { status: "completed", source: "inferred", detail: "Cross-artifact analyze passed (tasks [x] >= 1)", updated_at: "10:20Z" },
+            "9": { status: "in_progress", source: "telemetry", detail: "3/5 tasks done (60%) — Implementing CockpitView & LauncherView", updated_at: "10:21Z" },
+            "10": { status: "idle", source: "idle", detail: "Awaiting Phase 9 completion", updated_at: null },
+            "11": { status: "idle", source: "idle", detail: "No open PR yet (matches US2 AC1 fixture)", updated_at: null }
+          },
+          artifacts: [
+            { key: "constitution", label: "constitution.md", relative_path: ".specify/memory/constitution.md", exists: true, size_bytes: 4820, modified_at: "10:05Z" },
+            { key: "spec", label: "spec.md", relative_path: "specs/001-e2e-sdlc-mcp-app/spec.md", exists: true, size_bytes: 18430, modified_at: "10:09Z" },
+            { key: "checklists", label: "checklists/requirements.md", relative_path: "specs/001-e2e-sdlc-mcp-app/checklists/requirements.md", exists: true, size_bytes: 2910, modified_at: "10:18Z" },
+            { key: "research", label: "research.md", relative_path: "specs/001-e2e-sdlc-mcp-app/research.md", exists: true, size_bytes: 7340, modified_at: "10:12Z" },
+            { key: "data_model", label: "data-model.md", relative_path: "specs/001-e2e-sdlc-mcp-app/data-model.md", exists: true, size_bytes: 11200, modified_at: "10:14Z" },
+            { key: "plan", label: "plan.md", relative_path: "specs/001-e2e-sdlc-mcp-app/plan.md", exists: true, size_bytes: 24180, modified_at: "10:15Z" },
+            { key: "architecture_html", label: "visuals/architecture.html", relative_path: "specs/001-e2e-sdlc-mcp-app/visuals/architecture.html", exists: true, size_bytes: 46820, modified_at: "10:16Z" },
+            { key: "mockups_html", label: "visuals/mockups.html", relative_path: "specs/001-e2e-sdlc-mcp-app/visuals/mockups.html", exists: true, size_bytes: 51900, modified_at: "10:17Z" },
+            { key: "tasks", label: "tasks.md", relative_path: "specs/001-e2e-sdlc-mcp-app/tasks.md", exists: true, size_bytes: 6140, modified_at: "10:19Z" },
+            { key: "quickstart", label: "quickstart.md", relative_path: "specs/001-e2e-sdlc-mcp-app/quickstart.md", exists: true, size_bytes: 3420, modified_at: "10:15Z" }
+          ],
+          prompt_files: ["docs/my prompt spec.md", "specs/001-e2e-sdlc-mcp-app/spec.md", "README.md"]
+        },
+        {
+          path: "C:\\workspaces\\gh-development-dashboard",
+          name: "gh-development-dashboard",
+          last_opened_at: "2026-12-05T09:38:00Z",
+          spec_kit: { initialized: true, active_feature_dir: "specs/004-offline-cache", feature_source: "branch", available_features: ["specs/004-offline-cache", "specs/003-pr-timeline"] },
+          git: { is_git_repo: true, branch: "feat/004-offline-cache", dirty: false, changed_files: 0, ahead: 0, behind: 0 },
+          pr: { state: "none", number: null, title: null, url: null, ci_rollup: "none", checks_total: 0, checks_passed: 0, checks_failed: 0, checks_pending: 0, cached_at: "2026-12-05T10:21:40Z", status_reason: "No PR opened yet for feat/004-offline-cache" },
+          tasks_progress: { total: 0, completed: 0, percent: 0 },
+          telemetry: { run_id: "run-20261205-gate", status: "waiting_approval", stale: false, heartbeat_age_minutes: 42, flags: ["--full", "--swarm", "--council"], current_phase: "5.5", note: "Paused at Phase 5.5 Visual Design & Architecture Approval Gate" },
+          phase_statuses: {
+            "0": { status: "completed", source: "inferred", detail: ".specify/ initialized", updated_at: "09:10Z" },
+            "1": { status: "completed", source: "inferred", detail: "Grill-Me resolved offline Room sync scope", updated_at: "09:14Z" },
+            "2": { status: "completed", source: "inferred", detail: "constitution.md verified", updated_at: "09:16Z" },
+            "3": { status: "completed", source: "inferred", detail: "spec.md written", updated_at: "09:22Z" },
+            "4": { status: "completed", source: "inferred", detail: "Clarifications resolved", updated_at: "09:26Z" },
+            "5": { status: "completed", source: "inferred", detail: "plan.md + Architect Council consensus", updated_at: "09:34Z" },
+            "5.5": { status: "waiting_approval", source: "telemetry", detail: "Waiting for Approval · 42m (Never converted to Stale! Human gate paused via ask_question; dismissible or superseded by Phase 6/7)", updated_at: "09:39Z" },
+            "6": { status: "idle", source: "idle", detail: "Pending Phase 5.5 Visual Approval", updated_at: null },
+            "7": { status: "idle", source: "idle", detail: "Pending Phase 5.5 Visual Approval", updated_at: null },
+            "8": { status: "idle", source: "idle", detail: "Pending", updated_at: null },
+            "9": { status: "idle", source: "idle", detail: "Pending", updated_at: null },
+            "10": { status: "idle", source: "idle", detail: "Pending", updated_at: null },
+            "11": { status: "idle", source: "idle", detail: "Pending", updated_at: null }
+          },
+          artifacts: [
+            { key: "constitution", label: "constitution.md", relative_path: ".specify/memory/constitution.md", exists: true, size_bytes: 5120, modified_at: "09:16Z" },
+            { key: "spec", label: "spec.md", relative_path: "specs/004-offline-cache/spec.md", exists: true, size_bytes: 12100, modified_at: "09:22Z" },
+            { key: "checklists", label: "checklists/requirements.md", relative_path: "specs/004-offline-cache/checklists/requirements.md", exists: true, size_bytes: 1840, modified_at: "09:23Z" },
+            { key: "research", label: "research.md", relative_path: "specs/004-offline-cache/research.md", exists: true, size_bytes: 4200, modified_at: "09:29Z" },
+            { key: "data_model", label: "data-model.md", relative_path: "specs/004-offline-cache/data-model.md", exists: true, size_bytes: 6300, modified_at: "09:31Z" },
+            { key: "plan", label: "plan.md", relative_path: "specs/004-offline-cache/plan.md", exists: true, size_bytes: 14900, modified_at: "09:34Z" },
+            { key: "architecture_html", label: "visuals/architecture.html", relative_path: "specs/004-offline-cache/visuals/architecture.html", exists: true, size_bytes: 38200, modified_at: "09:38Z" },
+            { key: "mockups_html", label: "visuals/mockups.html", relative_path: "specs/004-offline-cache/visuals/mockups.html", exists: true, size_bytes: 41700, modified_at: "09:39Z" },
+            { key: "tasks", label: "tasks.md", relative_path: "specs/004-offline-cache/tasks.md", exists: false, size_bytes: null, modified_at: null },
+            { key: "quickstart", label: "quickstart.md", relative_path: "specs/004-offline-cache/quickstart.md", exists: true, size_bytes: 2100, modified_at: "09:34Z" }
+          ],
+          prompt_files: ["specs/004-offline-cache/spec.md", "README.md"]
+        },
+        {
+          path: "C:\\workspaces\\darwin-trader",
+          name: "darwin-trader",
+          last_opened_at: "2026-12-04T18:05:00Z",
+          spec_kit: { initialized: true, active_feature_dir: "specs/002-risk-guard", feature_source: "latest_dir", available_features: ["specs/002-risk-guard", "specs/001-backtest-cli"] },
+          git: { is_git_repo: true, branch: "feat/002-risk-guard", dirty: false, changed_files: 0, ahead: 0, behind: 0 },
+          pr: { state: "merged", number: 18, title: "feat(risk): deterministic max-drawdown guard", url: "https://github.com/AntaresAndBharani/darwin-trader/pull/18", ci_rollup: "passing", checks_total: 4, checks_passed: 4, checks_failed: 0, checks_pending: 0, cached_at: "2026-12-05T10:21:10Z" },
+          tasks_progress: { total: 8, completed: 8, percent: 100 },
+          telemetry: null,
+          phase_statuses: {
+            "0": { status: "completed", source: "inferred", detail: ".specify/ initialized", updated_at: "12-04" },
+            "1": { status: "completed", source: "inferred", detail: "Implied complete via spec.md", updated_at: "12-04" },
+            "2": { status: "completed", source: "inferred", detail: "constitution.md valid", updated_at: "12-04" },
+            "3": { status: "completed", source: "inferred", detail: "spec.md complete", updated_at: "12-04" },
+            "4": { status: "skipped", source: "inferred", detail: "Skipped under --no-optionals", updated_at: "12-04" },
+            "5": { status: "completed", source: "inferred", detail: "plan.md complete", updated_at: "12-04" },
+            "5.5": { status: "completed", source: "inferred", detail: "architecture.html approved", updated_at: "12-04" },
+            "6": { status: "skipped", source: "inferred", detail: "Skipped under --no-optionals", updated_at: "12-04" },
+            "7": { status: "completed", source: "inferred", detail: "8/8 tasks parsed", updated_at: "12-04" },
+            "8": { status: "skipped", source: "inferred", detail: "Skipped under --no-optionals", updated_at: "12-04" },
+            "9": { status: "completed", source: "inferred", detail: "8/8 tasks complete (100%)", updated_at: "12-04" },
+            "10": { status: "skipped", source: "inferred", detail: "Skipped under --no-optionals", updated_at: "12-04" },
+            "11": { status: "completed", source: "inferred", detail: "PR #18 merged · CI passing (4/4)", updated_at: "12-04" }
+          },
+          artifacts: [
+            { key: "constitution", label: "constitution.md", relative_path: ".specify/memory/constitution.md", exists: true, size_bytes: 3810, modified_at: "12-04" },
+            { key: "spec", label: "spec.md", relative_path: "specs/002-risk-guard/spec.md", exists: true, size_bytes: 9400, modified_at: "12-04" },
+            { key: "plan", label: "plan.md", relative_path: "specs/002-risk-guard/plan.md", exists: true, size_bytes: 11200, modified_at: "12-04" },
+            { key: "architecture_html", label: "visuals/architecture.html", relative_path: "specs/002-risk-guard/visuals/architecture.html", exists: true, size_bytes: 32000, modified_at: "12-04" },
+            { key: "tasks", label: "tasks.md", relative_path: "specs/002-risk-guard/tasks.md", exists: true, size_bytes: 4920, modified_at: "12-04" }
+          ],
+          prompt_files: ["specs/002-risk-guard/spec.md"]
+        },
+        {
+          path: "C:\\workspaces\\api-gateway",
+          name: "api-gateway",
+          last_opened_at: "2026-12-05T10:15:00Z",
+          spec_kit: { initialized: true, active_feature_dir: "specs/007-rate-limiter", feature_source: "feature_json", available_features: ["specs/007-rate-limiter"] },
+          git: { is_git_repo: true, branch: "feat/007-rate-limiter", dirty: false, changed_files: 0, ahead: 0, behind: 0 },
+          pr: { state: "open", number: 109, title: "feat(rate-limit): sliding window redis guard", url: "https://github.com/AntaresAndBharani/api-gateway/pull/109", ci_rollup: "failing", checks_total: 5, checks_passed: 3, checks_failed: 2, checks_pending: 0, cached_at: "2026-12-05T10:15:00Z" },
+          tasks_progress: { total: 6, completed: 6, percent: 100 },
+          telemetry: { run_id: "run-20261205-watchci", status: "running", stale: false, heartbeat_age_minutes: 2, flags: ["--full", "--watch-ci"], current_phase: "11", note: "Waiting on failing CI checks (--watch-ci): 3/5 passed, 2 failed" },
+          phase_statuses: {
+            "0": { status: "completed", source: "inferred", detail: ".specify/ initialized", updated_at: "09:40Z" },
+            "1": { status: "completed", source: "inferred", detail: "Grill-Me resolved Redis token bucket bounds", updated_at: "09:43Z" },
+            "2": { status: "completed", source: "inferred", detail: "constitution.md valid", updated_at: "09:45Z" },
+            "3": { status: "completed", source: "inferred", detail: "spec.md complete", updated_at: "09:50Z" },
+            "4": { status: "completed", source: "inferred", detail: "Clarifications resolved", updated_at: "09:52Z" },
+            "5": { status: "completed", source: "inferred", detail: "plan.md complete", updated_at: "09:58Z" },
+            "5.5": { status: "completed", source: "inferred", detail: "architecture.html approved", updated_at: "10:00Z" },
+            "6": { status: "completed", source: "inferred", detail: "checklists/rate-limit.md verified", updated_at: "10:02Z" },
+            "7": { status: "completed", source: "inferred", detail: "6/6 tasks parsed", updated_at: "10:04Z" },
+            "8": { status: "completed", source: "inferred", detail: "Analyze passed", updated_at: "10:06Z" },
+            "9": { status: "completed", source: "inferred", detail: "6/6 tasks complete (100%)", updated_at: "10:11Z" },
+            "10": { status: "completed", source: "inferred", detail: "Converged; PR #109 opened", updated_at: "10:13Z" },
+            "11": { status: "in_progress", source: "telemetry", detail: "PR #109 open · CI failing (3/5 passed, 2 failed) under --watch-ci", updated_at: "10:15Z" }
+          },
+          artifacts: [
+            { key: "constitution", label: "constitution.md", relative_path: ".specify/memory/constitution.md", exists: true, size_bytes: 4100, modified_at: "09:45Z" },
+            { key: "spec", label: "spec.md", relative_path: "specs/007-rate-limiter/spec.md", exists: true, size_bytes: 10200, modified_at: "09:50Z" },
+            { key: "plan", label: "plan.md", relative_path: "specs/007-rate-limiter/plan.md", exists: true, size_bytes: 12800, modified_at: "09:58Z" },
+            { key: "architecture_html", label: "visuals/architecture.html", relative_path: "specs/007-rate-limiter/visuals/architecture.html", exists: true, size_bytes: 34500, modified_at: "10:00Z" },
+            { key: "tasks", label: "tasks.md", relative_path: "specs/007-rate-limiter/tasks.md", exists: true, size_bytes: 4200, modified_at: "10:04Z" }
+          ],
+          prompt_files: ["specs/007-rate-limiter/spec.md"]
+        }
+      ];
+
+      const TRACEABILITY_ROWS = [
+        { widget: "Surface Entrypoints (Cockpit / Launcher / Global / Inline)", us: "US4", fr: "FR-001, FR-002", files: "sdlc_mcp/server.py, App.tsx, InlineCards.tsx", edge: "Accepts empty {} params; falls back to onboarding when active_repo is null; excludes .gemini/config/plugins/ from cwd auto-detect." },
+        { widget: "Target Repo Picker & .specify/ Pre-Flight Card", us: "US1, US2", fr: "FR-003, FR-014", files: "LauncherView.tsx, CockpitView.tsx, store.py", edge: "Missing .specify/ disables Run in This Chat & Run in Background, keeping Copy Command + copyable specify init enabled. Invalid path preserves previous active_repo and caps recent_repos <= 10." },
+        { widget: "Mode Toggle (--full vs --no-optionals) & Flag Pills", us: "US1", fr: "FR-004, FR-005", files: "LauncherView.tsx, command.ts, command_builder.py", edge: "Switching to --no-optionals auto-clears & disables --boost and --council; --auto-approve + --no-visuals displays non-blocking Phase 5.5 skip warning." },
+        { widget: "Prompt Switcher (Inline vs File) & Golden Command Preview", us: "US1", fr: "FR-006", files: "LauncherView.tsx, command.ts, command_builder.py", edge: "Mutual exclusivity between inline and file modes; escapes \\, \", `, newlines identically across TS/Python; relative prompt_file confined via is_relative_to()." },
+        { widget: "Preset Manager (Save / Apply / Delete)", us: "US1", fr: "FR-007", files: "PresetManager.tsx, store.py, models.py", edge: "Capped at 25 presets; empty name -> preset_name_empty; rename collision -> preset_name_conflict; 26th -> max_presets_reached; locked via state.json.lock." },
+        { widget: "Capability-Gated Dispatch & Copy Command Fallback", us: "US1, US4", fr: "FR-008, FR-009", files: "LauncherView.tsx, hostBridge.ts", edge: "Global Sidebar hides chat dispatch (caps.message=false) and promotes Copy Command; Run in Background gates _meta target:'new' independently." },
+        { widget: "13-Milestone Stepper & Phase Detail Inspector", us: "US2, US3", fr: "FR-010, FR-011, FR-016, FR-017", files: "CockpitView.tsx, inference.py, server.py", edge: "waiting_approval (42m) NEVER becomes Stale; stale (>30m running) marks ONLY current_phase without masking completed artifacts; feature_dir=='' scoped to 0..2." },
+        { widget: "tasks.md Progress Bar & Clickable Spec-Kit Artifacts", us: "US2", fr: "FR-011, FR-015", files: "CockpitView.tsx, inference.py, hostBridge.ts", edge: "tasks.md skips fenced code blocks, handles [x]/[X], guards total==0 -> 0%; artifact clicks call toggle-aux-pane or show Copy Path toast on Global." },
+        { widget: "Git Pill, PR/CI Rollup & Non-Blocking Cold Refresh", us: "US2, US3", fr: "FR-012, FR-013, FR-018", files: "git_gh.py, service.py, useAdaptivePolling.ts", edge: "Cold/expired cache returns pr.state='pending' in <1s without synchronous gh; single-flight inFlightRef triggers refresh_pr=True via anyio.to_thread; offline gh degrades to 'unavailable'." },
+        { widget: "CSP Bundle, Live Theme & Global Plugin Sync", us: "US4, US5", fr: "FR-019, FR-020, FR-021, FR-022", files: "App.tsx, vite.config.ts, plugin_sync.py, link-global-skills.ps1, SKILL.md", edge: "Single-file bundle <500 KiB, default-src 'none', zero client-side storage; themechange reactive; SDLC_MCP_APP_HTML override; portable ${PLUGIN_ROOT}/${PLUGIN_DATA} with literal-${ fallback." }
+      ];
+
+      // =========================================================================
+      // 2. Mutable Interactive Prototype State
+      // =========================================================================
+
+      const state = {
+        surface: "cockpit", // "cockpit" | "launcher" | "global" | "inline"
+        viewState: "populated", // "populated" | "empty" | "loading" | "error"
+        viewport: "420", // "420" | "960"
+        populatedFixture: "phase9", // "phase9" | "phase55"
+        emptySubState: "auto", // "auto" | "missing_specify" | "zero_features"
+        activeRepoIndex: 0,
+        selectedPhaseId: "9",
+        selectedArtifactKey: "spec",
+        prLoadedInLoadingState: false,
+        staleDismissed: false,
+        backgroundSupported: true,
+        inlineCardFocus: "both", // "both" | "launcher" | "status"
+        traceFilter: "ALL",
+        traceExpanded: true,
+        toast: null, // { kind: "info"|"success"|"warning"|"error", title: string, detail: string, copyValue?: string }
+        lastAuxTab: null, // { label, path }
+        presets: JSON.parse(JSON.stringify(DEFAULT_PRESETS)),
+        selectedPresetId: "full-quality-gate",
+        presetNameDraft: "My Custom Gate",
+        presetError: null, // { error_code, error_message }
+        repoError: null, // { error_code, error_message }
+        customRepoInput: "",
+        recentLaunches: [
+          { id: "lnch-1", repo: "graph-engineering", command: '/e2e-sdlc --full --swarm --council --boost --watch-ci --prompt "Build MCP App"', target: "current", launched_at: "10:01Z" }
+        ],
+        launcher: {
+          mode: "full",
+          swarm: true,
+          council: true,
+          boost: true,
+          auto_approve: false,
+          no_visuals: false,
+          watch_ci: true,
+          prompt_mode: "inline",
+          prompt_text: "Build MCP App",
+          prompt_file: "docs/my prompt spec.md"
+        },
+        standaloneThemeMode: "dark",
+        isHostThemed: false
+      };
+
+      // =========================================================================
+      // 3. Pure Helpers (Command Escaping, Status Colors, SVG Icons, DOM Utils)
+      // =========================================================================
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function normalizeLauncherConfig(cfg) {
+        const out = Object.assign({}, cfg);
+        if (out.mode === "no_optionals") {
+          out.council = false;
+          out.boost = false;
+        }
+        return out;
+      }
+
+      function buildCommandString(cfg) {
+        const norm = normalizeLauncherConfig(cfg);
+        const parts = ["/e2e-sdlc"];
+        parts.push(norm.mode === "no_optionals" ? "--no-optionals" : "--full");
+        if (norm.swarm) parts.push("--swarm");
+        if (norm.council) parts.push("--council");
+        if (norm.boost) parts.push("--boost");
+        if (norm.auto_approve) parts.push("--auto-approve");
+        if (norm.no_visuals) parts.push("--no-visuals");
+        if (norm.watch_ci) parts.push("--watch-ci");
+
+        if (norm.prompt_mode === "file") {
+          const pf = (norm.prompt_file || "").trim();
+          if (pf) {
+            if (/[\s"]/.test(pf)) {
+              const escapedPath = pf.replace(/"/g, '\\"');
+              parts.push('--prompt "' + escapedPath + '"');
+            } else {
+              parts.push("--prompt " + pf);
+            }
+          }
+        } else {
+          const collapsed = (norm.prompt_text || "").replace(/\r\n|\r|\n/g, " ").trim();
+          if (collapsed) {
+            const escapedInline = collapsed
+              .replace(/\\/g, "\\\\")
+              .replace(/"/g, '\\"')
+              .replace(/`/g, "\\`");
+            parts.push('--prompt "' + escapedInline + '"');
+          }
+        }
+        return parts.join(" ");
+      }
+
+      function evaluatePromptFileStatus(promptFile, repo) {
+        const pf = (promptFile || "").trim();
+        if (!pf) return { status: "empty", label: "No file path entered", tone: "muted" };
+        if (/[\x00-\x1f]/.test(pf)) return { status: "invalid", label: "Rejected control characters", tone: "error" };
+        const isAbs = /^[A-Za-z]:[\\/]/.test(pf) || pf.startsWith("/") || pf.startsWith("\\\\");
+        const hasTraversalOutside = pf.startsWith("..") || pf.includes("/../") || pf.includes("\\..\\");
+        if (isAbs || hasTraversalOutside) {
+          return { status: null, label: "Outside active repo — existence unverified (null)", tone: "warning" };
+        }
+        const normalized = pf.replace(/\\/g, "/");
+        if (repo && Array.isArray(repo.prompt_files) && repo.prompt_files.indexOf(normalized) !== -1) {
+          return { status: true, label: "Found inside workspace ✓", tone: "success" };
+        }
+        return { status: false, label: "File not found in workspace", tone: "error" };
+      }
+
+      function getActiveRepoModel() {
+        if (state.viewState === "empty") {
+          const effectiveEmpty =
+            state.emptySubState === "missing_specify" ||
+            (state.emptySubState === "auto" && state.surface === "launcher")
+              ? "missing_specify"
+              : "zero_features";
+
+          if (effectiveEmpty === "missing_specify") {
+            return {
+              path: "C:\\workspaces\\new-scratch-repo",
+              name: "new-scratch-repo",
+              spec_kit: { initialized: false, active_feature_dir: null, feature_source: "none", available_features: [] },
+              git: { is_git_repo: true, branch: "main", dirty: false, changed_files: 0, ahead: 0, behind: 0 },
+              pr: { state: "none", number: null, title: null, url: null, ci_rollup: "none", checks_total: 0, checks_passed: 0, checks_failed: 0, checks_pending: 0, status_reason: "No feature branch PR" },
+              tasks_progress: { total: 0, completed: 0, percent: 0 },
+              telemetry: null,
+              phase_statuses: Object.fromEntries(MILESTONE_DEFS.map(function (m) {
+                return [m.id, { status: "idle", source: "idle", detail: "Blocked until .specify/ is initialized", updated_at: null }];
+              })),
+              artifacts: [],
+              prompt_files: ["README.md"]
+            };
+          }
+
+          return {
+            path: "C:\\workspaces\\ws-docs-sandbox",
+            name: "ws-docs-sandbox",
+            spec_kit: { initialized: true, active_feature_dir: null, feature_source: "none", available_features: [] },
+            git: { is_git_repo: true, branch: "main", dirty: false, changed_files: 0, ahead: 0, behind: 0 },
+            pr: { state: "none", number: null, title: null, url: null, ci_rollup: "none", checks_total: 0, checks_passed: 0, checks_failed: 0, checks_pending: 0, status_reason: "0 features in specs/" },
+            tasks_progress: { total: 0, completed: 0, percent: 0 },
+            telemetry: null,
+            phase_statuses: Object.fromEntries(MILESTONE_DEFS.map(function (m) {
+              if (m.id === "0") return [m.id, { status: "completed", source: "inferred", detail: ".specify/ initialized", updated_at: "10:00Z" }];
+              if (m.id === "2") return [m.id, { status: "completed", source: "inferred", detail: "constitution.md filled (Phase 2 reflects constitution state even with 0 features)", updated_at: "10:00Z" }];
+              return [m.id, { status: "idle", source: "idle", detail: "Zero features in specs/ — idle", updated_at: null }];
+            })),
+            artifacts: [
+              { key: "constitution", label: "constitution.md", relative_path: ".specify/memory/constitution.md", exists: true, size_bytes: 3120, modified_at: "10:00Z" }
+            ],
+            prompt_files: ["README.md"]
+          };
+        }
+
+        // Populated, Loading, or Error base repo
+        let baseIndex = state.activeRepoIndex;
+        if (state.viewState === "populated" && state.populatedFixture === "phase55" && state.activeRepoIndex === 0) {
+          baseIndex = 1; // gh-development-dashboard Phase 5.5 42m fixture
+        }
+        const clone = JSON.parse(JSON.stringify(REPOS[baseIndex] || REPOS[0]));
+
+        if (state.viewState === "loading") {
+          if (!state.prLoadedInLoadingState) {
+            clone.pr = {
+              state: "pending",
+              number: null,
+              title: null,
+              url: null,
+              ci_rollup: "none",
+              checks_total: 0,
+              checks_passed: 0,
+              checks_failed: 0,
+              checks_pending: 0,
+              status_reason: "Refreshing PR status..."
+            };
+          } else {
+            clone.pr = {
+              state: "open",
+              number: 42,
+              title: "feat(mcp-app): interactive e2e-sdlc process manager",
+              url: "https://github.com/AntaresAndBharani/graph-engineering/pull/42",
+              ci_rollup: "passing",
+              checks_total: 5,
+              checks_passed: 5,
+              checks_failed: 0,
+              checks_pending: 0,
+              cached_at: "2026-12-05T10:22:00Z"
+            };
+          }
+        }
+
+        if (state.viewState === "error") {
+          clone.pr = {
+            state: "unavailable",
+            number: null,
+            title: null,
+            url: null,
+            ci_rollup: "unavailable",
+            checks_total: 0,
+            checks_passed: 0,
+            checks_failed: 0,
+            checks_pending: 0,
+            status_reason: "gh CLI not authenticated or offline (exit 4)"
+          };
+          if (!state.staleDismissed) {
+            clone.telemetry = {
+              run_id: "run-20261205-crashed",
+              status: "running",
+              stale: true,
+              heartbeat_age_minutes: 47,
+              flags: ["--full", "--council"],
+              current_phase: "5",
+              note: "Interrupted during Phase 5 Technical Planning"
+            };
+            // Rule: Stale telemetry flags ONLY current_phase if not already completed, or demonstrates stale marker on active stalled phase without masking newer completions!
+            // Here Phase 0..4 stay completed, Phase 5 displays stale, Phase 6..8 stay inferred completed (non-masking!)
+            clone.phase_statuses["5"] = {
+              status: "stale",
+              source: "telemetry",
+              detail: "STALE (running > 30m: last heartbeat 47m ago). Dismiss to restore inferred status; newer completed artifacts (Phases 6..8) remain unmasked!",
+              updated_at: "09:34Z"
+            };
+          }
+        }
+
+        return clone;
+      }
+
+      function statusVisual(status) {
+        switch (status) {
+          case "completed":
+            return { label: "Completed", bg: "var(--success)", fg: "var(--success)", badgeText: "Completed", icon: "check" };
+          case "in_progress":
+            return { label: "In Progress", bg: "var(--primary)", fg: "var(--primary)", badgeText: "In Progress", icon: "spinner" };
+          case "waiting_approval":
+            return { label: "Waiting Approval", bg: "var(--warning)", fg: "var(--warning)", badgeText: "Waiting for Approval", icon: "pause" };
+          case "stale":
+            return { label: "Stale", bg: "var(--error)", fg: "var(--error)", badgeText: "Stale (>30m)", icon: "alert" };
+          case "failed":
+            return { label: "Failed", bg: "var(--error)", fg: "var(--error)", badgeText: "Failed", icon: "x" };
+          case "skipped":
+            return { label: "Skipped", bg: "var(--muted-foreground)", fg: "var(--muted-foreground)", badgeText: "Skipped", icon: "skip" };
+          default:
+            return { label: "Idle", bg: "var(--border)", fg: "var(--muted-foreground)", badgeText: "Idle", icon: "dot" };
+        }
+      }
+
+      function svgIcon(name, sizeClass) {
+        const cls = sizeClass || "w-3.5 h-3.5 shrink-0";
+        const paths = {
+          check: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 13l4 4L19 7"/>',
+          spinner: '<circle cx="12" cy="12" r="9" stroke-width="2" stroke-dasharray="38 18" stroke-linecap="round"/>',
+          pause: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M10 7v10M14 7v10"/>',
+          alert: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>',
+          x: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M6 18L18 6M6 6l12 12"/>',
+          skip: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14"/>',
+          dot: '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
+          git: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3v12m0 0a3 3 0 103 3m-3-3a3 3 0 013-3h6a3 3 0 003-3V6m0 0a3 3 0 10-3-3 3 3 0 003 3z"/>',
+          copy: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>',
+          play: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3l14 9-14 9V3z"/>',
+          file: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>',
+          ext: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>',
+          folder: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>',
+          refresh: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>',
+          trash: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>',
+          save: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>',
+          lock: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>',
+          chevron: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>'
+        };
+        const anim = name === "spinner" ? " animate-spin" : "";
+        return '<svg class="' + cls + anim + '" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">' + (paths[name] || paths.dot) + "</svg>";
+      }
+
+      function showToast(kind, title, detail, copyValue) {
+        state.toast = { kind: kind, title: title, detail: detail, copyValue: copyValue || null };
+        render();
+      }
+
+      function copyToClipboard(text, label) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(text).catch(function () {});
+        }
+        showToast("success", label || "Copied to Clipboard", text);
+      }
+
+      function formatBytes(bytes) {
+        if (bytes == null) return "—";
+        if (bytes < 1024) return bytes + " B";
+        return (bytes / 1024).toFixed(1) + " KiB";
+      }
+
+      // =========================================================================
+      // 4. Component Renderers (HTML-safe string builders with event delegation)
+      // =========================================================================
+
+      function renderTopSpecHeader() {
+        const themePill = state.isHostThemed
+          ? '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs border border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]">Host Theme Active</span>'
+          : '<button type="button" data-action="toggle-standalone-theme" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition-colors cursor-pointer">' +
+              'Theme: ' + (state.standaloneThemeMode === "dark" ? "Dark (Standalone)" : "Light (Standalone)") +
+            "</button>";
+
+        const usPills = ["US1", "US2", "US3", "US4", "US5"].map(function (us) {
+          return '<button type="button" data-action="jump-trace" data-us="' + us + '" class="px-2 py-0.5 rounded text-[11px] font-mono font-medium border border-[var(--border)] bg-[var(--content)] text-[var(--primary)] hover:border-[var(--primary)] cursor-pointer">' + us + "</button>";
+        }).join("");
+
+        return (
+          '<header class="bg-[var(--card)] border border-[var(--card-border)] rounded-xl p-4 space-y-3">' +
+            '<div class="flex flex-wrap items-start justify-between gap-3">' +
+              '<div class="space-y-1">' +
+                '<div class="flex flex-wrap items-center gap-2">' +
+                  '<span class="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">001-e2e-sdlc-mcp-app</span>' +
+                  '<span class="px-2 py-0.5 rounded text-[11px] font-mono border border-[var(--border)] text-[var(--muted-foreground)]">Phase 5.5 Interactive UI/UX Prototype</span>' +
+                  '<div class="flex flex-wrap items-center gap-1">' + usPills + "</div>" +
+                "</div>" +
+                '<h1 class="text-lg font-semibold tracking-tight m-0">Interactive e2e-sdlc Process Manager MCP App</h1>' +
+                '<p class="text-xs text-[var(--muted-foreground)] m-0">Multi-surface Antigravity MCP App prototype (`ui://e2e-sdlc/app.html`) covering Side Pane Cockpit, Launcher &amp; Presets, Global Full-Page Sidebar, and Compact Inline Chat Cards.</p>' +
+              "</div>" +
+              '<div class="flex items-center gap-2">' + themePill + "</div>" +
+            "</div>" +
+            renderControlsBar() +
+          "</header>"
+        );
+      }
+
+      function renderControlsBar() {
+        const surfaces = [
+          { id: "cockpit", label: "Side Pane: Cockpit", tags: "US2, US3" },
+          { id: "launcher", label: "Side Pane: Launcher & Presets", tags: "US1, US5" },
+          { id: "global", label: "Global Full-Page Sidebar", tags: "US4" },
+          { id: "inline", label: "Inline Chat Cards", tags: "US4" }
+        ];
+
+        const states = [
+          { id: "populated", label: "Populated" },
+          { id: "empty", label: "Empty" },
+          { id: "loading", label: "Loading" },
+          { id: "error", label: "Error" }
+        ];
+
+        const viewports = [
+          { id: "420", label: "Side Pane (420px)" },
+          { id: "960", label: "Desktop / Global (960px)" }
+        ];
+
+        const surfaceTabsHtml = surfaces.map(function (s) {
+          const active = state.surface === s.id;
+          const cls = active
+            ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
+            : "bg-[var(--content)] text-[var(--foreground)] border-[var(--border)] hover:border-[var(--primary)]";
+          return '<button type="button" data-action="set-surface" data-surface="' + s.id + '" class="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ' + cls + '">' +
+            '<span>' + escapeHtml(s.label) + "</span>" +
+            '<span class="text-[10px] font-mono opacity-80">(' + s.tags + ")</span>" +
+          "</button>";
+        }).join("");
+
+        const statePillsHtml = states.map(function (st) {
+          const active = state.viewState === st.id;
+          const cls = active
+            ? "bg-[var(--accent)] text-[var(--primary-foreground)] border-[var(--accent)] font-semibold"
+            : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]";
+          return '<button type="button" data-action="set-state" data-state="' + st.id + '" class="px-2.5 py-1 rounded-md border text-xs transition-colors cursor-pointer ' + cls + '">' + st.label + "</button>";
+        }).join("");
+
+        const vpPillsHtml = viewports.map(function (vp) {
+          const active = state.viewport === vp.id;
+          const cls = active
+            ? "bg-[var(--secondary)] text-[var(--foreground)] border-[var(--primary)] font-semibold"
+            : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]";
+          return '<button type="button" data-action="set-viewport" data-viewport="' + vp.id + '" class="px-2.5 py-1 rounded-md border text-xs transition-colors cursor-pointer ' + cls + '">' + vp.label + "</button>";
+        }).join("");
+
+        let subFixtureHtml = "";
+        if (state.viewState === "populated" && (state.surface === "cockpit" || state.surface === "global" || state.surface === "inline")) {
+          const isP9 = state.populatedFixture === "phase9" && state.activeRepoIndex === 0;
+          const isP55 = state.populatedFixture === "phase55" || state.activeRepoIndex === 1;
+          subFixtureHtml =
+            '<div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border)]">' +
+              '<span class="text-[11px] font-medium text-[var(--muted-foreground)]">Populated Snapshot Fixture:</span>' +
+              '<button type="button" data-action="set-pop-fixture" data-fixture="phase9" class="px-2 py-0.5 rounded text-[11px] border cursor-pointer ' + (isP9 ? "border-[var(--primary)] bg-[var(--content)] text-[var(--primary)] font-semibold" : "border-[var(--border)] text-[var(--muted-foreground)]") + '">US2 AC1 · Phase 9 Active (3/5 · 60%)</button>' +
+              '<button type="button" data-action="set-pop-fixture" data-fixture="phase55" class="px-2 py-0.5 rounded text-[11px] border cursor-pointer ' + (isP55 ? "border-[var(--warning)] bg-[var(--content)] text-[var(--warning)] font-semibold" : "border-[var(--border)] text-[var(--muted-foreground)]") + '">US3 AC2 · Phase 5.5 Gate (Waiting for Approval · 42m)</button>' +
+            "</div>";
+        } else if (state.viewState === "empty") {
+          const effectiveEmpty =
+            state.emptySubState === "missing_specify" ||
+            (state.emptySubState === "auto" && state.surface === "launcher")
+              ? "missing_specify"
+              : "zero_features";
+          subFixtureHtml =
+            '<div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border)]">' +
+              '<span class="text-[11px] font-medium text-[var(--muted-foreground)]">Empty Edge-Case Fixture:</span>' +
+              '<button type="button" data-action="set-empty-sub" data-sub="missing_specify" class="px-2 py-0.5 rounded text-[11px] border cursor-pointer ' + (effectiveEmpty === "missing_specify" ? "border-[var(--warning)] bg-[var(--content)] text-[var(--warning)] font-semibold" : "border-[var(--border)] text-[var(--muted-foreground)]") + '">Missing .specify/ (Chat Dispatch Disabled)</button>' +
+              '<button type="button" data-action="set-empty-sub" data-sub="zero_features" class="px-2 py-0.5 rounded text-[11px] border cursor-pointer ' + (effectiveEmpty === "zero_features" ? "border-[var(--primary)] bg-[var(--content)] text-[var(--primary)] font-semibold" : "border-[var(--border)] text-[var(--muted-foreground)]") + '">Initialized · 0 Features in specs/</button>' +
+            "</div>";
+        }
+
+        return (
+          '<div class="space-y-2.5 pt-2 border-t border-[var(--border)]">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Surface Tabs">' + surfaceTabsHtml + "</div>" +
+            "</div>" +
+            '<div class="flex flex-wrap items-center justify-between gap-3">' +
+              '<div class="flex flex-wrap items-center gap-1.5">' +
+                '<span class="text-[11px] font-medium text-[var(--muted-foreground)] mr-1">State:</span>' +
+                statePillsHtml +
+              "</div>" +
+              '<div class="flex flex-wrap items-center gap-1.5">' +
+                '<span class="text-[11px] font-medium text-[var(--muted-foreground)] mr-1">Viewport:</span>' +
+                vpPillsHtml +
+              "</div>" +
+            "</div>" +
+            subFixtureHtml +
+          "</div>"
+        );
+      }
+
+      // =========================================================================
+      // 5. Simulated IDE Frame + Host Capabilities Chrome
+      // =========================================================================
+
+      function renderSimulatedStage() {
+        const repo = getActiveRepoModel();
+        const maxW = state.viewport === "420" ? "max-w-[420px]" : "max-w-[960px]";
+        const isGlobal = state.surface === "global";
+        const isInline = state.surface === "inline";
+        const caps = {
+          message: !isGlobal,
+          backgroundTarget: !isGlobal && state.backgroundSupported,
+          openLinks: true,
+          toggleAuxPane: !isGlobal
+        };
+
+        const surfaceDesc =
+          state.surface === "cockpit" ? "aux_pane (Side Pane · Cockpit)" :
+          state.surface === "launcher" ? "aux_pane (Side Pane · Launcher)" :
+          state.surface === "global" ? "global (Full-Page Left Sidebar)" :
+          "inline (Chat Stream Tool Cards)";
+
+        let bodyContent = "";
+        if (isInline) {
+          bodyContent = renderInlineChatStream(repo, caps);
+        } else if (isGlobal) {
+          bodyContent = renderGlobalSidebarView(repo, caps);
+        } else if (state.surface === "launcher") {
+          bodyContent = renderSidePaneShell(repo, "launcher", renderLauncherPanel(repo, caps, false));
+        } else {
+          bodyContent = renderSidePaneShell(repo, "cockpit", renderCockpitPanel(repo, caps, false));
+        }
+
+        const toastHtml = state.toast ? renderToastBanner(state.toast) : "";
+
+        return (
+          '<section aria-label="Simulated Surface Viewport" class="space-y-2">' +
+            '<div class="' + maxW + ' mx-auto transition-all duration-200">' +
+              '<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-t-xl border border-b-0 border-[var(--border)] bg-[var(--sidebar)] text-[11px] text-[var(--muted-foreground)] font-mono">' +
+                '<div class="flex items-center gap-2">' +
+                  '<span class="inline-block w-2 h-2 rounded-full bg-[var(--success)]"></span>' +
+                  '<span>Surface: <strong class="text-[var(--foreground)]">' + escapeHtml(surfaceDesc) + "</strong></span>" +
+                "</div>" +
+                '<div class="flex flex-wrap items-center gap-2">' +
+                  '<span>caps.message=' + (caps.message ? "true" : "false") + "</span>" +
+                  '<span>·</span>' +
+                  '<span>auxPane=' + (caps.toggleAuxPane ? "true" : "false") + "</span>" +
+                  '<span>·</span>' +
+                  '<span>width=' + state.viewport + "px</span>" +
+                "</div>" +
+              "</div>" +
+              '<div class="border border-[var(--border)] rounded-b-xl bg-[var(--background)] p-3 space-y-3">' +
+                toastHtml +
+                bodyContent +
+              "</div>" +
+            "</div>" +
+          "</section>"
+        );
+      }
+
+      function renderToastBanner(toast) {
+        const toneBorder =
+          toast.kind === "error" ? "border-[var(--error)] text-[var(--error)]" :
+          toast.kind === "warning" ? "border-[var(--warning)] text-[var(--warning)]" :
+          toast.kind === "success" ? "border-[var(--success)] text-[var(--success)]" :
+          "border-[var(--primary)] text-[var(--primary)]";
+
+        const copyBtn = toast.copyValue
+          ? '<button type="button" data-action="copy-toast" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-[11px] font-medium hover:border-[var(--primary)] cursor-pointer shrink-0">Copy Path</button>'
+          : "";
+
+        return (
+          '<div class="rounded-lg border ' + toneBorder + ' bg-[var(--card)] p-2.5 flex items-start justify-between gap-2 text-xs">' +
+            '<div class="space-y-0.5 min-w-0">' +
+              '<div class="font-semibold">' + escapeHtml(toast.title) + "</div>" +
+              '<div class="text-[11px] text-[var(--muted-foreground)] font-mono break-all">' + escapeHtml(toast.detail) + "</div>" +
+            "</div>" +
+            '<div class="flex items-center gap-1.5 shrink-0">' +
+              copyBtn +
+              '<button type="button" data-action="dismiss-toast" class="p-1 rounded hover:bg-[var(--content)] text-[var(--muted-foreground)] cursor-pointer" aria-label="Dismiss toast">' + svgIcon("x", "w-3.5 h-3.5") + "</button>" +
+            "</div>" +
+          "</div>"
+        );
+      }
+
+      function renderSidePaneShell(repo, activeInnerTab, innerHtml) {
+        const pollState = repo.pr.state === "pending"
+          ? "Polling: refresh_pr=True (1/1 inFlight)"
+          : (repo.telemetry && !repo.telemetry.stale ? "Adaptive Poll: 3s (active)" : "Adaptive Poll: 15s (idle)");
+
+        return (
+          '<div class="space-y-3">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border)]">' +
+              '<div class="flex items-center gap-2">' +
+                '<span class="font-semibold text-sm tracking-tight">e2e-sdlc</span>' +
+                '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono border border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]">' + escapeHtml(pollState) + "</span>" +
+              "</div>" +
+              '<div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--content)] p-0.5">' +
+                '<button type="button" data-action="set-surface" data-surface="cockpit" class="px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ' + (activeInnerTab === "cockpit" ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]") + '">Cockpit</button>' +
+                '<button type="button" data-action="set-surface" data-surface="launcher" class="px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ' + (activeInnerTab === "launcher" ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]") + '">Launcher</button>' +
+              "</div>" +
+            "</div>" +
+            innerHtml +
+          "</div>"
+        );
+      }
+
+      // =========================================================================
+      // 6. Error Envelope Stack (Uniform {ok: false, error_code, error_message})
+      // =========================================================================
+
+      function renderErrorStateBanners(contextKind) {
+        const items = [];
+        if (state.viewState === "error") {
+          items.push({
+            code: "invalid_repo_path",
+            msg: "Path 'C:\\workspaces\\missing-repo' does not exist or is not a directory. Preserved active_repo: C:\\workspaces\\graph-engineering."
+          });
+          if (contextKind === "launcher" || contextKind === "global") {
+            items.push({
+              code: "preset_name_conflict",
+              msg: "Cannot rename preset to 'Full Quality Gate' — another preset already uses that name (case-insensitive)."
+            });
+            items.push({
+              code: "max_presets_reached",
+              msg: "Maximum of 25 saved presets reached. Delete or overwrite an existing preset before creating a new one."
+            });
+          }
+        }
+        if (state.repoError) {
+          items.push({ code: state.repoError.error_code, msg: state.repoError.error_message });
+        }
+        if (state.presetError && (contextKind === "launcher" || contextKind === "global")) {
+          items.push({ code: state.presetError.error_code, msg: state.presetError.error_message });
+        }
+
+        if (!items.length) return "";
+        return (
+          '<div class="space-y-1.5">' +
+            items.map(function (it) {
+              return (
+                '<div class="rounded-lg border border-[var(--error)] bg-[var(--card)] p-2.5 text-xs space-y-1">' +
+                  '<div class="flex items-center justify-between gap-2">' +
+                    '<span class="font-mono text-[11px] font-semibold text-[var(--error)]">{ ok: false, error_code: "' + escapeHtml(it.code) + '" }</span>' +
+                    '<button type="button" data-action="clear-inline-errors" class="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Clear</button>' +
+                  "</div>" +
+                  '<p class="m-0 text-[11px] text-[var(--foreground)]">' + escapeHtml(it.msg) + "</p>" +
+                "</div>"
+              );
+            }).join("") +
+          "</div>"
+        );
+      }
+
+      // =========================================================================
+      // 7. Cockpit Panel (US2, US3)
+      // =========================================================================
+
+      function renderCockpitPanel(repo, caps, isGlobalLayout) {
+        const isDesktop = state.viewport === "960";
+
+        // Repo Switcher + Custom Path Tester (US2 AC6, FR-014)
+        const isEmptyZero = state.viewState === "empty" && repo.spec_kit.initialized;
+        const isEmptyMissing = state.viewState === "empty" && !repo.spec_kit.initialized;
+        const repoOptionsHtml = REPOS.map(function (r, idx) {
+          const sel = idx === state.activeRepoIndex && state.viewState !== "empty" ? "selected" : "";
+          return '<option value="' + idx + '" ' + sel + ">" + escapeHtml(r.name) + " (" + escapeHtml(r.spec_kit.active_feature_dir || "0 features") + ")</option>";
+        }).join("") +
+          '<option value="zero" ' + (isEmptyZero ? "selected" : "") + ">ws-docs-sandbox (0 features in specs/)</option>" +
+          '<option value="missing" ' + (isEmptyMissing ? "selected" : "") + ">new-scratch-repo (no .specify/)</option>";
+
+        const repoSwitcherHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<label class="text-[11px] font-medium text-[var(--muted-foreground)] flex items-center gap-1.5" for="cockpit-repo-select">' +
+                svgIcon("folder", "w-3.5 h-3.5 text-[var(--primary)]") +
+                '<span>Active Repository (Recent: ' + (REPOS.length + 2) + '/10)</span>' +
+              "</label>" +
+              '<div class="flex items-center gap-1.5">' +
+                '<button type="button" data-action="test-invalid-repo" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-[10px] font-mono text-[var(--muted-foreground)] hover:border-[var(--error)] hover:text-[var(--error)] cursor-pointer">Test Invalid Path</button>' +
+                '<button type="button" data-action="manual-refresh" class="p-1 rounded border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] cursor-pointer" title="Refresh Snapshot (app_get_snapshot)">' + svgIcon("refresh", "w-3 h-3") + "</button>" +
+              "</div>" +
+            "</div>" +
+            '<div class="flex flex-wrap items-center gap-2">' +
+              '<select id="cockpit-repo-select" data-action="select-repo" class="flex-1 min-w-0 bg-[var(--content)] border border-[var(--border)] rounded-md px-2.5 py-1.5 text-xs font-mono text-[var(--foreground)]">' +
+                repoOptionsHtml +
+              "</select>" +
+            "</div>" +
+            '<div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[var(--muted-foreground)] font-mono">' +
+              '<span class="truncate">' + escapeHtml(repo.path) + "</span>" +
+              '<span>source: <strong class="text-[var(--foreground)]">' + escapeHtml(repo.spec_kit.feature_source) + "</strong></span>" +
+            "</div>" +
+          "</div>";
+
+        // Git + PR + CI Header Strip (FR-012, FR-013)
+        const gitDirtyBadge = repo.git.dirty
+          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono border border-[var(--warning)] text-[var(--warning)]">' + repo.git.changed_files + " dirty</span>"
+          : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono border border-[var(--success)] text-[var(--success)]">Clean</span>';
+
+        let prBadgeHtml = "";
+        if (repo.pr.state === "pending") {
+          prBadgeHtml =
+            '<div class="flex flex-wrap items-center gap-2">' +
+              '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border border-[var(--primary)] bg-[var(--content)] text-[var(--primary)]">' +
+                svgIcon("spinner", "w-3 h-3") +
+                '<span>Refreshing PR status... (non-blocking)</span>' +
+              "</span>" +
+              '<button type="button" data-action="complete-pr-load" class="px-2 py-0.5 rounded text-[11px] border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] cursor-pointer">Simulate PR Poll Return</button>' +
+            "</div>";
+        } else if (repo.pr.state === "unavailable") {
+          prBadgeHtml =
+            '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border border-[var(--warning)] bg-[var(--content)] text-[var(--warning)]" title="' + escapeHtml(repo.pr.status_reason || "") + '">' +
+              svgIcon("alert", "w-3 h-3") +
+              '<span>PR Unavailable (gh offline/unauth) — local phases OK</span>' +
+            "</span>";
+        } else if (repo.pr.state === "none") {
+          prBadgeHtml = '<span class="text-[11px] text-[var(--muted-foreground)] font-mono">No open PR · CI: none</span>';
+        } else {
+          const ciColor = repo.pr.ci_rollup === "passing" ? "border-[var(--success)] text-[var(--success)]" : "border-[var(--error)] text-[var(--error)]";
+          prBadgeHtml =
+            '<div class="flex flex-wrap items-center gap-1.5">' +
+              '<button type="button" data-action="open-pr-link" data-url="' + escapeHtml(repo.pr.url || "") + '" class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono border border-[var(--border)] bg-[var(--content)] text-[var(--link)] hover:border-[var(--primary)] cursor-pointer">' +
+                '<span>PR #' + repo.pr.number + " (" + escapeHtml(repo.pr.state) + ")</span>" +
+                svgIcon("ext", "w-3 h-3") +
+              "</button>" +
+              '<span class="px-2 py-0.5 rounded text-[11px] font-mono border ' + ciColor + '">CI ' + escapeHtml(repo.pr.ci_rollup) + " (" + repo.pr.checks_passed + "/" + repo.pr.checks_total + ")</span>" +
+            "</div>";
+        }
+
+        const gitPrCardHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div class="flex flex-wrap items-center gap-1.5">' +
+                svgIcon("git", "w-3.5 h-3.5 text-[var(--primary)]") +
+                '<span class="text-xs font-mono font-semibold">' + escapeHtml(repo.git.branch) + "</span>" +
+                gitDirtyBadge +
+                (repo.git.ahead > 0 ? '<span class="text-[10px] font-mono text-[var(--muted-foreground)]">↑' + repo.git.ahead + "</span>" : "") +
+              "</div>" +
+              '<span class="text-[11px] font-mono text-[var(--muted-foreground)]">' + escapeHtml(repo.spec_kit.active_feature_dir || "No active feature") + "</span>" +
+            "</div>" +
+            '<div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--border)]">' +
+              prBadgeHtml +
+            "</div>" +
+          "</div>";
+
+        // Telemetry Banner: Waiting Approval (NEVER Stale!) vs Stale Running (>30m Dismissible) vs Live Active
+        let telemetryBannerHtml = "";
+        if (repo.telemetry) {
+          if (repo.telemetry.status === "waiting_approval") {
+            telemetryBannerHtml =
+              '<div class="rounded-lg border border-[var(--warning)] bg-[var(--card)] p-3 space-y-1.5">' +
+                '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                  '<div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--warning)]">' +
+                    svgIcon("pause", "w-4 h-4") +
+                    '<span>Waiting for Approval · ' + repo.telemetry.heartbeat_age_minutes + "m</span>" +
+                  "</div>" +
+                  '<span class="px-2 py-0.5 rounded text-[10px] font-mono border border-[var(--warning)] text-[var(--warning)]">Human Gate · Non-Stale</span>' +
+                "</div>" +
+                '<p class="m-0 text-[11px] text-[var(--muted-foreground)]">Phase 5.5 paused for human visual sign-off via <span class="font-mono">ask_question</span>. Excluded from 30m staleness rule; remains active until approved (Phase 6/7 artifacts) or dismissed.</p>' +
+                '<div class="flex flex-wrap items-center gap-1 pt-0.5">' +
+                  repo.telemetry.flags.map(function (f) {
+                    return '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">' + escapeHtml(f) + "</span>";
+                  }).join("") +
+                "</div>" +
+              "</div>";
+          } else if (repo.telemetry.stale) {
+            telemetryBannerHtml =
+              '<div class="rounded-lg border border-[var(--error)] bg-[var(--card)] p-3 space-y-2">' +
+                '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                  '<div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--error)]">' +
+                    svgIcon("alert", "w-4 h-4") +
+                    '<span>Stale Running Telemetry · ' + repo.telemetry.heartbeat_age_minutes + "m (&gt;30m)</span>" +
+                  "</div>" +
+                  '<button type="button" data-action="dismiss-stale" class="px-2.5 py-1 rounded border border-[var(--error)] bg-[var(--content)] text-[var(--error)] text-[11px] font-medium hover:opacity-90 cursor-pointer">Dismiss Run</button>' +
+                "</div>" +
+                '<p class="m-0 text-[11px] text-[var(--muted-foreground)]">Only stalled Phase ' + escapeHtml(repo.telemetry.current_phase) + ' shows <span class="font-mono">stale</span>; completed local phases remain unmasked. Dismissing clears telemetry without modifying repo files.</p>' +
+              "</div>";
+          } else {
+            telemetryBannerHtml =
+              '<div class="rounded-lg border border-[var(--primary)] bg-[var(--card)] p-2.5 flex flex-wrap items-center justify-between gap-2">' +
+                '<div class="flex items-center gap-2 text-xs">' +
+                  '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">LIVE</span>' +
+                  '<span class="font-medium truncate">' + escapeHtml(repo.telemetry.note) + "</span>" +
+                "</div>" +
+                '<div class="flex flex-wrap items-center gap-1">' +
+                  repo.telemetry.flags.map(function (f) {
+                    return '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--content)] border border-[var(--border)]">' + escapeHtml(f) + "</span>";
+                  }).join("") +
+                "</div>" +
+              "</div>";
+          }
+        } else if (state.viewState === "error" && state.staleDismissed) {
+          telemetryBannerHtml =
+            '<div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5 flex items-center justify-between gap-2 text-xs">' +
+              '<span class="text-[var(--muted-foreground)]">Stale telemetry dismissed via <span class="font-mono">app_clear_stale_telemetry</span>; showing deterministic filesystem state.</span>' +
+              '<button type="button" data-action="restore-stale" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-[11px] cursor-pointer hover:border-[var(--primary)]">Restore Stale Demo</button>' +
+            "</div>";
+        }
+
+        // 13-Milestone Stepper + Clickable Detail Inspector (FR-010, FR-011, FR-016, FR-017)
+        const selectedDef = MILESTONE_DEFS.find(function (m) { return m.id === state.selectedPhaseId; }) || MILESTONE_DEFS[0];
+        const selectedInfo = repo.phase_statuses[selectedDef.id] || { status: "idle", source: "idle", detail: "Idle", updated_at: null };
+        const selectedVis = statusVisual(selectedInfo.status);
+
+        const stepperItemsHtml = MILESTONE_DEFS.map(function (m) {
+          const info = repo.phase_statuses[m.id] || { status: "idle", source: "idle", detail: "Idle", updated_at: null };
+          const vis = statusVisual(info.status);
+          const isSelected = state.selectedPhaseId === m.id;
+          const borderCls = isSelected
+            ? "border-[var(--primary)] bg-[var(--content)] ring-1 ring-[var(--primary)]"
+            : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]";
+          const badgeLabel = info.status === "waiting_approval" && repo.telemetry
+            ? vis.badgeText + " · " + repo.telemetry.heartbeat_age_minutes + "m"
+            : vis.badgeText;
+
+          return (
+            '<button type="button" data-action="select-phase" data-phase="' + m.id + '" class="w-full text-left rounded-lg border p-2 flex items-center justify-between gap-2 transition-colors cursor-pointer ' + borderCls + '">' +
+              '<div class="flex items-center gap-2 min-w-0">' +
+                '<span class="w-6 h-6 rounded-md flex items-center justify-center shrink-0 border border-[var(--border)] bg-[var(--background)]" style="color:' + vis.fg + '">' +
+                  svgIcon(vis.icon, "w-3.5 h-3.5") +
+                "</span>" +
+                '<div class="min-w-0">' +
+                  '<div class="flex items-center gap-1.5">' +
+                    '<span class="text-[11px] font-mono font-semibold text-[var(--muted-foreground)]">P' + m.id + "</span>" +
+                    '<span class="text-xs font-medium truncate">' + escapeHtml(m.short) + "</span>" +
+                    (m.optional ? '<span class="px-1 rounded text-[9px] font-mono border border-[var(--border)] text-[var(--muted-foreground)]">opt</span>' : "") +
+                    (m.isGate ? '<span class="px-1 rounded text-[9px] font-mono border border-[var(--warning)] text-[var(--warning)]">gate</span>' : "") +
+                  "</div>" +
+                "</div>" +
+              "</div>" +
+              '<div class="flex items-center gap-1.5 shrink-0">' +
+                (info.source === "telemetry" ? '<span class="px-1 rounded text-[9px] font-mono bg-[var(--content)] border border-[var(--primary)] text-[var(--primary)]">LIVE</span>' : "") +
+                '<span class="px-1.5 py-0.5 rounded text-[10px] font-medium border border-[var(--border)] bg-[var(--background)]" style="color:' + vis.fg + '">' + escapeHtml(badgeLabel) + "</span>" +
+              "</div>" +
+            "</button>"
+          );
+        }).join("");
+
+        const selectedBadgeLabel = selectedInfo.status === "waiting_approval" && repo.telemetry
+          ? selectedVis.badgeText + " · " + repo.telemetry.heartbeat_age_minutes + "m"
+          : selectedVis.badgeText;
+
+        const inspectorHtml =
+          '<div class="rounded-lg border border-[var(--primary)] bg-[var(--card)] p-3 space-y-2">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div class="flex items-center gap-2">' +
+                '<span class="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-[var(--content)] border border-[var(--border)]">Phase ' + selectedDef.id + "</span>" +
+                '<span class="text-xs font-semibold">' + escapeHtml(selectedDef.label) + "</span>" +
+              "</div>" +
+              '<div class="flex items-center gap-1.5">' +
+                '<span class="px-2 py-0.5 rounded text-[10px] font-mono border border-[var(--border)] bg-[var(--content)]">source: ' + escapeHtml(selectedInfo.source) + "</span>" +
+                '<span class="px-2 py-0.5 rounded text-[10px] font-semibold border border-[var(--border)] bg-[var(--content)]" style="color:' + selectedVis.fg + '">' + escapeHtml(selectedBadgeLabel) + "</span>" +
+              "</div>" +
+            "</div>" +
+            '<p class="m-0 text-xs text-[var(--foreground)]">' + escapeHtml(selectedInfo.detail) + "</p>" +
+            '<div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--border)] text-[11px] text-[var(--muted-foreground)]">' +
+              '<span>Inference Rule: ' + escapeHtml(selectedDef.rule) + "</span>" +
+              (selectedInfo.updated_at ? '<span class="font-mono">updated: ' + escapeHtml(selectedInfo.updated_at) + "</span>" : "") +
+            "</div>" +
+          "</div>";
+
+        // tasks.md Progress Bar (FR-011)
+        const tp = repo.tasks_progress;
+        const tasksProgressHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">' +
+            '<div class="flex items-center justify-between gap-2 text-xs">' +
+              '<span class="font-semibold">tasks.md Progress</span>' +
+              '<span class="font-mono tabular-nums text-[var(--primary)] font-semibold">' + tp.completed + "/" + tp.total + " · " + tp.percent + "%</span>" +
+            "</div>" +
+            '<div class="w-full h-2 rounded-full bg-[var(--content)] border border-[var(--border)] overflow-hidden">' +
+              '<div class="h-full rounded-full transition-all duration-300" style="width:' + tp.percent + '%; background:var(--primary)"></div>' +
+            "</div>" +
+            '<div class="text-[11px] text-[var(--muted-foreground)]">' +
+              (tp.total === 0 ? "Zero-division guard active (0/0 -> 0%); fenced code blocks excluded from [x]/[ ] parsing." : "Parses [x]/[X] vs [ ] outside fenced code blocks cleanly.") +
+            "</div>" +
+          "</div>";
+
+        // Clickable Artifacts List (FR-015)
+        const artifactsHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<span class="text-xs font-semibold">Spec-Kit Artifacts (' + repo.artifacts.filter(function (a) { return a.exists; }).length + " files)</span>" +
+              '<span class="text-[10px] font-mono text-[var(--muted-foreground)]">' + (caps.toggleAuxPane ? "Click -> toggle-aux-pane" : "Global -> copy path fallback") + "</span>" +
+            "</div>" +
+            (repo.artifacts.length === 0
+              ? '<div class="rounded border border-dashed border-[var(--border)] p-3 text-center text-xs text-[var(--muted-foreground)] space-y-2">' +
+                  '<p class="m-0">No feature artifacts found yet.</p>' +
+                  '<button type="button" data-action="set-surface" data-surface="launcher" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium cursor-pointer">Open Launcher</button>' +
+                "</div>"
+              : '<div class="space-y-1">' +
+                  repo.artifacts.map(function (art) {
+                    const isLastOpened = state.lastAuxTab && state.lastAuxTab.path === art.relative_path;
+                    if (!art.exists) {
+                      return (
+                        '<div class="px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--content)] opacity-60 flex items-center justify-between gap-2 text-xs">' +
+                          '<span class="font-mono truncate">' + escapeHtml(art.label) + "</span>" +
+                          '<span class="text-[10px] text-[var(--muted-foreground)]">Not created yet</span>' +
+                        "</div>"
+                      );
+                    }
+                    return (
+                      '<button type="button" data-action="open-artifact" data-path="' + escapeHtml(art.relative_path) + '" data-label="' + escapeHtml(art.label) + '" class="w-full text-left px-2.5 py-1.5 rounded border ' + (isLastOpened ? "border-[var(--primary)] bg-[var(--content)]" : "border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)]") + ' flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors">' +
+                        '<span class="flex items-center gap-1.5 min-w-0">' +
+                          svgIcon("file", "w-3.5 h-3.5 text-[var(--primary)]") +
+                          '<span class="font-mono truncate">' + escapeHtml(art.label) + "</span>" +
+                        "</span>" +
+                        '<span class="flex items-center gap-2 shrink-0 text-[10px] font-mono text-[var(--muted-foreground)]">' +
+                          '<span>' + formatBytes(art.size_bytes) + "</span>" +
+                          '<span>' + escapeHtml(art.modified_at || "") + "</span>" +
+                        "</span>" +
+                      "</button>"
+                    );
+                  }).join("") +
+                "</div>") +
+            (state.lastAuxTab && caps.toggleAuxPane
+              ? '<div class="rounded border border-[var(--primary)] bg-[var(--content)] px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2">' +
+                  '<span class="font-mono truncate">Aux Tab Open: <strong>' + escapeHtml(state.lastAuxTab.label) + "</strong></span>" +
+                  '<span class="text-[10px] text-[var(--success)]">fileView active</span>' +
+                "</div>"
+              : "") +
+          "</div>";
+
+        const stepperSectionHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2.5">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<span class="text-xs font-semibold">13-Milestone Pipeline Stepper (Phase 0..11 + 5.5)</span>' +
+              '<span class="text-[10px] font-mono text-[var(--muted-foreground)]">Click any phase to inspect</span>' +
+            "</div>" +
+            '<div class="grid ' + (isDesktop && !isGlobalLayout ? "grid-cols-2" : "grid-cols-1") + ' gap-1.5">' +
+              stepperItemsHtml +
+            "</div>" +
+            inspectorHtml +
+          "</div>";
+
+        return (
+          '<div class="space-y-3">' +
+            renderErrorStateBanners("cockpit") +
+            repoSwitcherHtml +
+            gitPrCardHtml +
+            telemetryBannerHtml +
+            (isDesktop && !isGlobalLayout
+              ? '<div class="grid grid-cols-12 gap-3 items-start"><div class="col-span-7 space-y-3">' + stepperSectionHtml + '</div><div class="col-span-5 space-y-3">' + tasksProgressHtml + artifactsHtml + "</div></div>"
+              : stepperSectionHtml + tasksProgressHtml + artifactsHtml) +
+          "</div>"
+        );
+      }
+
+      // =========================================================================
+      // 8. Launcher & Presets Panel (US1, US4, US5)
+      // =========================================================================
+
+      function renderLauncherPanel(repo, caps, isGlobalLayout) {
+        const cfg = state.launcher;
+        const normCfg = normalizeLauncherConfig(cfg);
+        const cmd = buildCommandString(normCfg);
+        const isNoOpt = cfg.mode === "no_optionals";
+        const isSpecInitialized = repo.spec_kit.initialized;
+        const promptFileEval = evaluatePromptFileStatus(cfg.prompt_file, repo);
+        const showRedundantWarning = normCfg.auto_approve && normCfg.no_visuals;
+
+        // 1. Pre-flight Target Repo Card (FR-003)
+        const launcherRepoOptions = REPOS.map(function (r, idx) {
+          const sel = idx === state.activeRepoIndex && state.viewState !== "empty" ? "selected" : "";
+          return '<option value="' + idx + '" ' + sel + ">" + escapeHtml(r.name) + "</option>";
+        }).join("") +
+          '<option value="zero" ' + (state.viewState === "empty" && isSpecInitialized ? "selected" : "") + ">ws-docs-sandbox (0 features)</option>" +
+          '<option value="missing" ' + (state.viewState === "empty" && !isSpecInitialized ? "selected" : "") + ">new-scratch-repo (no .specify/)</option>";
+
+        const repoPickerRow =
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div class="flex items-center gap-1.5 flex-1 min-w-[160px]">' +
+              svgIcon("folder", "w-3.5 h-3.5 text-[var(--primary)]") +
+              '<select data-action="select-repo" aria-label="Target repository selector" class="flex-1 min-w-0 bg-[var(--content)] border border-[var(--border)] rounded px-2 py-1 text-xs font-mono text-[var(--foreground)]">' +
+                launcherRepoOptions +
+              "</select>" +
+            "</div>" +
+            (isSpecInitialized
+              ? '<span class="px-2 py-0.5 rounded text-[10px] font-mono border border-[var(--success)] text-[var(--success)] shrink-0">.specify/ initialized ✓</span>'
+              : '<span class="px-2 py-0.5 rounded text-[10px] font-mono border border-[var(--warning)] text-[var(--warning)] shrink-0">.specify/ missing</span>') +
+          "</div>";
+
+        const preflightBanner = isSpecInitialized
+          ? repoPickerRow
+          : '<div class="space-y-2">' +
+              repoPickerRow +
+              '<div class="rounded-lg border border-[var(--warning)] bg-[var(--content)] p-2.5 space-y-2">' +
+                '<div class="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--warning)]">' +
+                  '<span class="flex items-center gap-1.5">' + svgIcon("alert", "w-4 h-4") + "Spec-Kit Not Initialized (.specify/ missing)</span>" +
+                "</div>" +
+                '<p class="m-0 text-[11px] text-[var(--muted-foreground)]">Direct chat dispatch is disabled until Spec-Kit is initialized. Copy the setup command below:</p>' +
+                '<div class="flex items-center justify-between gap-2 rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 font-mono text-[11px]">' +
+                  '<span class="truncate">specify init --here --integration agy --script py</span>' +
+                  '<button type="button" data-action="copy-init-cmd" class="px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-[10px] font-sans font-semibold shrink-0 cursor-pointer">Copy Init</button>' +
+                "</div>" +
+              "</div>" +
+            "</div>";
+
+        // 2. Preset Manager (FR-007)
+        const presetOptions = state.presets.map(function (p) {
+          return '<option value="' + escapeHtml(p.id) + '" ' + (state.selectedPresetId === p.id ? "selected" : "") + ">" + escapeHtml(p.name) + "</option>";
+        }).join("");
+
+        const presetCardHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<span class="text-xs font-semibold">Saved Presets (' + state.presets.length + '/25)</span>' +
+              '<div class="flex items-center gap-1">' +
+                '<button type="button" data-action="demo-preset-conflict" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-[10px] font-mono text-[var(--muted-foreground)] hover:border-[var(--error)] hover:text-[var(--error)] cursor-pointer">Test Conflict</button>' +
+                '<button type="button" data-action="demo-preset-cap" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-[10px] font-mono text-[var(--muted-foreground)] hover:border-[var(--error)] hover:text-[var(--error)] cursor-pointer">Test 25-Cap</button>' +
+              "</div>" +
+            "</div>" +
+            '<div class="flex flex-wrap items-center gap-1.5">' +
+              '<select data-action="select-preset" aria-label="Preset selector" class="flex-1 min-w-0 bg-[var(--content)] border border-[var(--border)] rounded-md px-2 py-1 text-xs">' +
+                '<option value="">' + (state.presets.length === 0 ? "-- No saved presets (0/25) --" : "-- Choose a preset --") + "</option>" +
+                presetOptions +
+              "</select>" +
+              '<button type="button" data-action="delete-preset" class="p-1.5 rounded border border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)] hover:text-[var(--error)] hover:border-[var(--error)] cursor-pointer" title="Delete selected preset">' + svgIcon("trash", "w-3.5 h-3.5") + "</button>" +
+            "</div>" +
+            '<div class="flex items-center gap-1.5">' +
+              '<input type="text" data-action="input-preset-name" value="' + escapeHtml(state.presetNameDraft) + '" placeholder="Preset name..." class="flex-1 min-w-0 bg-[var(--content)] border border-[var(--border)] rounded-md px-2 py-1 text-xs text-[var(--foreground)]" />' +
+              '<button type="button" data-action="save-preset" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] text-xs font-medium cursor-pointer shrink-0">' +
+                svgIcon("save", "w-3.5 h-3.5") +
+                "<span>Save Preset</span>" +
+              "</button>" +
+            "</div>" +
+          "</div>";
+
+        // 3. Mode & Flags (FR-004, FR-005)
+        const flagDefs = [
+          { key: "swarm", label: "--swarm", desc: "Native multi-agent swarm (Phase 5.5 + 9)", lockedByNoOpt: false },
+          { key: "council", label: "--council", desc: "Tri-role Architect Council gate", lockedByNoOpt: true },
+          { key: "boost", label: "--boost", desc: "4-lens adversarial audit + state sim", lockedByNoOpt: true },
+          { key: "auto_approve", label: "--auto-approve", desc: "Skip Phase 5.5 human pause", lockedByNoOpt: false },
+          { key: "no_visuals", label: "--no-visuals", desc: "Skip Phase 5.5 HTML generation", lockedByNoOpt: false },
+          { key: "watch_ci", label: "--watch-ci", desc: "Wait for green gh pr checks", lockedByNoOpt: false }
+        ];
+
+        const flagsGridHtml = flagDefs.map(function (fl) {
+          const disabled = isNoOpt && fl.lockedByNoOpt;
+          const checked = !disabled && !!cfg[fl.key];
+          const pillCls = disabled
+            ? "border-[var(--border)] bg-[var(--background)] opacity-45 cursor-not-allowed"
+            : checked
+              ? "border-[var(--primary)] bg-[var(--content)] cursor-pointer"
+              : "border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] cursor-pointer";
+
+          return (
+            '<button type="button" data-action="toggle-flag" data-flag="' + fl.key + '" ' + (disabled ? "disabled" : "") + ' class="text-left rounded-md border p-2 transition-colors ' + pillCls + '">' +
+              '<div class="flex items-center justify-between gap-1.5">' +
+                '<span class="font-mono text-xs font-semibold ' + (checked ? "text-[var(--primary)]" : "text-[var(--foreground)]") + '">' + fl.label + "</span>" +
+                '<span class="w-3.5 h-3.5 rounded border flex items-center justify-center ' + (checked ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]" : "border-[var(--border)]") + '">' +
+                  (checked ? svgIcon("check", "w-2.5 h-2.5") : "") +
+                "</span>" +
+              "</div>" +
+              '<div class="text-[10px] text-[var(--muted-foreground)] mt-0.5 leading-snug">' + escapeHtml(fl.desc) + "</div>" +
+            "</button>"
+          );
+        }).join("");
+
+        const modeAndFlagsHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2.5">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<span class="text-xs font-semibold">Pipeline Mode &amp; Flags</span>' +
+              '<div class="inline-flex rounded-md border border-[var(--border)] bg-[var(--content)] p-0.5">' +
+                '<button type="button" data-action="set-mode" data-mode="full" class="px-2.5 py-0.5 rounded text-xs font-mono cursor-pointer ' + (!isNoOpt ? "bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold" : "text-[var(--muted-foreground)]") + '">--full</button>' +
+                '<button type="button" data-action="set-mode" data-mode="no_optionals" class="px-2.5 py-0.5 rounded text-xs font-mono cursor-pointer ' + (isNoOpt ? "bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold" : "text-[var(--muted-foreground)]") + '">--no-optionals</button>' +
+              "</div>" +
+            "</div>" +
+            (isNoOpt
+              ? '<div class="rounded border border-[var(--primary)] bg-[var(--content)] px-2.5 py-1.5 text-[11px] text-[var(--foreground)]"><strong>--no-optionals active:</strong> <span class="font-mono">--boost</span> and <span class="font-mono">--council</span> were automatically cleared and disabled (Phases 4, 6, 8, 10 skipped). Orthogonal flags remain toggleable.</div>'
+              : "") +
+            '<div class="grid grid-cols-2 gap-1.5">' + flagsGridHtml + "</div>" +
+            (showRedundantWarning
+              ? '<div class="rounded border border-[var(--warning)] bg-[var(--content)] px-2.5 py-1.5 text-[11px] text-[var(--warning)] flex items-start gap-1.5">' +
+                  svgIcon("alert", "w-3.5 h-3.5 mt-0.5") +
+                  '<span><strong>Redundant flags:</strong> <span class="font-mono">--no-visuals</span> skips Phase 5.5 altogether, making <span class="font-mono">--auto-approve</span> unnecessary unless visuals are enabled.</span>' +
+                "</div>"
+              : "") +
+          "</div>";
+
+        // 4. Prompt Input (Inline vs File) + Golden Vectors Quick-Load (FR-006)
+        const fileToneCls =
+          promptFileEval.tone === "success" ? "text-[var(--success)]" :
+          promptFileEval.tone === "warning" ? "text-[var(--warning)]" :
+          promptFileEval.tone === "error" ? "text-[var(--error)]" : "text-[var(--muted-foreground)]";
+
+        const promptCardHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<span class="text-xs font-semibold">--prompt Input (Mutually Exclusive)</span>' +
+              '<div class="inline-flex rounded-md border border-[var(--border)] bg-[var(--content)] p-0.5">' +
+                '<button type="button" data-action="set-prompt-mode" data-pmode="inline" class="px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer ' + (cfg.prompt_mode === "inline" ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "text-[var(--muted-foreground)]") + '">Inline Text</button>' +
+                '<button type="button" data-action="set-prompt-mode" data-pmode="file" class="px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer ' + (cfg.prompt_mode === "file" ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "text-[var(--muted-foreground)]") + '">File Path</button>' +
+              "</div>" +
+            "</div>" +
+            (cfg.prompt_mode === "inline"
+              ? '<textarea data-action="input-prompt-text" rows="2" placeholder="Describe the feature or bug to build..." class="w-full rounded-md border border-[var(--border)] bg-[var(--content)] p-2 text-xs font-mono text-[var(--foreground)]">' + escapeHtml(cfg.prompt_text) + "</textarea>"
+              : '<div class="space-y-1.5">' +
+                  '<input type="text" data-action="input-prompt-file" value="' + escapeHtml(cfg.prompt_file) + '" placeholder="docs/my prompt spec.md" class="w-full rounded-md border border-[var(--border)] bg-[var(--content)] px-2.5 py-1.5 text-xs font-mono text-[var(--foreground)]" />' +
+                  '<div class="text-[11px] ' + fileToneCls + '">' + escapeHtml(promptFileEval.label) + "</div>" +
+                "</div>") +
+            '<div class="flex flex-wrap items-center gap-1 pt-1 border-t border-[var(--border)]">' +
+              '<span class="text-[10px] text-[var(--muted-foreground)] mr-1">Golden Vectors:</span>' +
+              GOLDEN_VECTORS.map(function (v) {
+                return '<button type="button" data-action="apply-vector" data-vector="' + v.id + '" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-[10px] font-mono hover:border-[var(--primary)] cursor-pointer">' + escapeHtml(v.label) + "</button>";
+              }).join("") +
+            "</div>" +
+          "</div>";
+
+        // 5. Command Preview + Capability-Gated Action Bar (FR-008, FR-009)
+        const dispatchAllowed = caps.message && isSpecInitialized;
+        const globalHintHtml = !caps.message
+          ? '<div class="rounded border border-[var(--primary)] bg-[var(--content)] px-2.5 py-1.5 text-[11px] text-[var(--foreground)] flex items-start gap-1.5">' +
+              svgIcon("lock", "w-3.5 h-3.5 text-[var(--primary)] mt-0.5") +
+              '<span><strong>Global Sidebar Capability Hint (FR-009):</strong> Conversation messaging (<span class="font-mono">caps.message</span>) is unavailable in Global view. Chat dispatch buttons are hidden — use <strong>Copy Command</strong> below.</span>' +
+            "</div>"
+          : "";
+
+        let actionButtonsHtml = "";
+        if (!caps.message) {
+          actionButtonsHtml =
+            '<div class="flex flex-wrap items-center gap-2">' +
+              '<button type="button" data-action="copy-command" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90 cursor-pointer">' +
+                svgIcon("copy", "w-3.5 h-3.5") +
+                "<span>Copy Command</span>" +
+              "</button>" +
+            "</div>";
+        } else {
+          const disabledCls = !dispatchAllowed ? "opacity-45 cursor-not-allowed" : "hover:opacity-90 cursor-pointer";
+          actionButtonsHtml =
+            '<div class="flex flex-wrap items-center gap-2">' +
+              '<button type="button" data-action="run-current-chat" ' + (!dispatchAllowed ? "disabled" : "") + ' class="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold ' + disabledCls + '">' +
+                svgIcon("play", "w-3.5 h-3.5") +
+                "<span>Run in This Chat</span>" +
+              "</button>" +
+              (caps.backgroundTarget
+                ? '<button type="button" data-action="run-background" ' + (!dispatchAllowed ? "disabled" : "") + ' class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] text-xs font-medium ' + (!dispatchAllowed ? "opacity-45 cursor-not-allowed" : "hover:border-[var(--primary)] cursor-pointer") + '">' +
+                    "<span>Run in Background</span>" +
+                  "</button>"
+                : '<span class="px-2.5 py-1.5 rounded border border-[var(--border)] text-[10px] font-mono text-[var(--muted-foreground)]">Background target unsupported by host</span>') +
+              '<button type="button" data-action="copy-command" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] text-xs font-medium hover:border-[var(--primary)] cursor-pointer">' +
+                svgIcon("copy", "w-3.5 h-3.5") +
+                "<span>Copy Command</span>" +
+              "</button>" +
+            "</div>";
+        }
+
+        const commandPreviewHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3 space-y-2.5">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<span class="text-xs font-semibold">Live Command Preview</span>' +
+              '<span class="text-[10px] font-mono text-[var(--muted-foreground)]">' + cmd.length + " chars · exact golden parity</span>" +
+            "</div>" +
+            '<pre class="m-0 rounded-md border border-[var(--border)] bg-[var(--background)] p-2.5 text-[11px] font-mono text-[var(--code-foreground)] whitespace-pre-wrap break-all">' + escapeHtml(cmd) + "</pre>" +
+            globalHintHtml +
+            actionButtonsHtml +
+            (caps.message
+              ? '<div class="flex items-center justify-between gap-2 pt-1 text-[10px] text-[var(--muted-foreground)]">' +
+                  '<span>Host target:"new" probe:</span>' +
+                  '<button type="button" data-action="toggle-bg-cap" class="underline cursor-pointer hover:text-[var(--foreground)]">' + (state.backgroundSupported ? "Simulate Host Rejecting target:new" : "Restore Background Dispatch") + "</button>" +
+                "</div>"
+              : "") +
+          "</div>";
+
+        const launchesMiniHtml =
+          '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-2.5 space-y-1.5">' +
+            '<div class="text-[11px] font-semibold text-[var(--muted-foreground)]">Recent Launches (' + state.recentLaunches.length + "/25)</div>" +
+            state.recentLaunches.slice(0, 3).map(function (ln) {
+              return (
+                '<div class="flex items-center justify-between gap-2 text-[11px] font-mono border-t border-[var(--border)] pt-1">' +
+                  '<span class="truncate text-[var(--foreground)]">' + escapeHtml(ln.command) + "</span>" +
+                  '<span class="px-1.5 py-0.5 rounded text-[9px] border border-[var(--border)] shrink-0">' + escapeHtml(ln.target) + "</span>" +
+                "</div>"
+              );
+            }).join("") +
+          "</div>";
+
+        const isDesktop = state.viewport === "960" && !isGlobalLayout;
+
+        return (
+          '<div class="space-y-3">' +
+            renderErrorStateBanners("launcher") +
+            '<div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3">' + preflightBanner + "</div>" +
+            (isDesktop
+              ? '<div class="grid grid-cols-12 gap-3 items-start"><div class="col-span-7 space-y-3">' + modeAndFlagsHtml + promptCardHtml + '</div><div class="col-span-5 space-y-3">' + presetCardHtml + commandPreviewHtml + launchesMiniHtml + "</div></div>"
+              : presetCardHtml + modeAndFlagsHtml + promptCardHtml + commandPreviewHtml + launchesMiniHtml) +
+          "</div>"
+        );
+      }
+
+      // =========================================================================
+      // 9. Global Full-Page Sidebar Surface (US4)
+      // =========================================================================
+
+      function renderGlobalSidebarView(repo, caps) {
+        const isWide = state.viewport === "960";
+        const launcherPart = renderLauncherPanel(repo, caps, true);
+        const cockpitPart = renderCockpitPanel(repo, caps, true);
+
+        return (
+          '<div class="space-y-3">' +
+            '<div class="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex flex-wrap items-center justify-between gap-2">' +
+              '<div class="flex items-center gap-2">' +
+                '<span class="text-sm font-semibold">e2e-sdlc Process Manager</span>' +
+                '<span class="px-2 py-0.5 rounded text-[10px] font-mono border border-[var(--primary)] text-[var(--primary)]">Global Full-Page Sidebar</span>' +
+              "</div>" +
+              '<span class="text-[11px] text-[var(--muted-foreground)] font-mono">Split Workspace: Launcher &amp; Presets + Live 13-Milestone Cockpit</span>' +
+            "</div>" +
+            '<div class="grid ' + (isWide ? "grid-cols-12" : "grid-cols-1") + ' gap-4 items-start">' +
+              '<div class="' + (isWide ? "col-span-5" : "") + ' space-y-3">' +
+                '<div class="text-[11px] font-mono uppercase tracking-wider text-[var(--muted-foreground)]">Launcher &amp; Presets</div>' +
+                launcherPart +
+              "</div>" +
+              '<div class="' + (isWide ? "col-span-7" : "") + ' space-y-3">' +
+                '<div class="text-[11px] font-mono uppercase tracking-wider text-[var(--muted-foreground)]">Live Pipeline Cockpit</div>' +
+                cockpitPart +
+              "</div>" +
+            "</div>" +
+          "</div>"
+        );
+      }
+
+      // =========================================================================
+      // 10. Inline Chat Cards Surface (US4 — Compact <= 450px Cards)
+      // =========================================================================
+
+      function renderInlineChatStream(repo, caps) {
+        const cfg = state.launcher;
+        const normCfg = normalizeLauncherConfig(cfg);
+        const cmd = buildCommandString(normCfg);
+        const dispatchAllowed = caps.message && repo.spec_kit.initialized;
+
+        const tp = repo.tasks_progress;
+        const currentPhaseId = repo.telemetry
+          ? repo.telemetry.current_phase
+          : (repo.phase_statuses["11"] && repo.phase_statuses["11"].status === "completed")
+            ? "11"
+            : (repo.spec_kit.active_feature_dir ? "9" : (repo.spec_kit.initialized ? "2" : "0"));
+        const currentPhaseDef = MILESTONE_DEFS.find(function (m) { return m.id === currentPhaseId; }) || MILESTONE_DEFS[0];
+        const currentPhaseInfo = repo.phase_statuses[currentPhaseId] || { status: "idle", detail: "Idle" };
+        const currentVis = statusVisual(currentPhaseInfo.status);
+
+        // Mini 13-milestone strip for compact inline-status card
+        const miniDotsHtml = MILESTONE_DEFS.map(function (m) {
+          const st = (repo.phase_statuses[m.id] || {}).status || "idle";
+          const vis = statusVisual(st);
+          const isCur = m.id === currentPhaseId;
+          return (
+            '<div class="flex-1 min-w-[20px] flex flex-col items-center gap-0.5" title="P' + m.id + " " + escapeHtml(m.short) + ": " + escapeHtml(vis.badgeText) + '">' +
+              '<div class="w-full h-2 rounded-sm ' + (isCur ? "ring-1 ring-[var(--foreground)]" : "") + '" style="background:' + vis.bg + '"></div>' +
+              '<span class="text-[9px] font-mono text-[var(--muted-foreground)]">' + m.id + "</span>" +
+            "</div>"
+          );
+        }).join("");
+
+        const cardA =
+          '<div class="space-y-1.5">' +
+            '<div class="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">' +
+              '<span>Tool Result: <span class="font-mono text-[var(--foreground)]">show_sdlc_launcher(compact=true)</span></span>' +
+              '<span class="px-1.5 py-0.5 rounded font-mono text-[10px] border border-[var(--success)] text-[var(--success)]">Height &lt;= 450px target (~325px)</span>' +
+            "</div>" +
+            '<div class="max-h-[450px] overflow-hidden rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-3 space-y-2.5">' +
+              '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                '<div class="flex items-center gap-2">' +
+                  '<span class="text-xs font-semibold">Launch /e2e-sdlc</span>' +
+                  '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono border border-[var(--border)] bg-[var(--content)]">' + escapeHtml(repo.name) + "</span>" +
+                "</div>" +
+                '<select data-action="select-preset" aria-label="Inline preset selector" class="bg-[var(--content)] border border-[var(--border)] rounded px-2 py-0.5 text-[11px]">' +
+                  '<option value="">Preset...</option>' +
+                  state.presets.map(function (p) {
+                    return '<option value="' + escapeHtml(p.id) + '" ' + (state.selectedPresetId === p.id ? "selected" : "") + ">" + escapeHtml(p.name) + "</option>";
+                  }).join("") +
+                "</select>" +
+              "</div>" +
+              (!repo.spec_kit.initialized
+                ? '<div class="rounded border border-[var(--warning)] bg-[var(--content)] px-2.5 py-1.5 text-[11px] text-[var(--warning)] flex items-center justify-between gap-2">' +
+                    '<span>.specify/ missing — dispatch disabled</span>' +
+                    '<button type="button" data-action="copy-init-cmd" class="px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-[10px] cursor-pointer">Copy Init</button>' +
+                  "</div>"
+                : "") +
+              '<div class="flex flex-wrap items-center gap-1">' +
+                '<button type="button" data-action="set-mode" data-mode="' + (cfg.mode === "full" ? "no_optionals" : "full") + '" class="px-2 py-0.5 rounded text-[11px] font-mono border border-[var(--primary)] bg-[var(--content)] text-[var(--primary)] cursor-pointer">--' + (cfg.mode === "full" ? "full" : "no-optionals") + "</button>" +
+                ["swarm", "council", "boost", "auto_approve", "no_visuals", "watch_ci"].map(function (fk) {
+                  const locked = cfg.mode === "no_optionals" && (fk === "council" || fk === "boost");
+                  const active = !locked && !!cfg[fk];
+                  const flagTxt = "--" + fk.replace("_", "-");
+                  return '<button type="button" data-action="toggle-flag" data-flag="' + fk + '" ' + (locked ? "disabled" : "") + ' class="px-1.5 py-0.5 rounded text-[10px] font-mono border ' + (locked ? "opacity-40 border-[var(--border)] cursor-not-allowed" : active ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer" : "border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)] cursor-pointer") + '">' + flagTxt + "</button>";
+                }).join("") +
+              "</div>" +
+              '<input type="text" data-action="input-prompt-text" value="' + escapeHtml(cfg.prompt_text) + '" placeholder="Feature description..." class="w-full rounded border border-[var(--border)] bg-[var(--content)] px-2.5 py-1 text-xs font-mono text-[var(--foreground)]" />' +
+              '<div class="rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[11px] font-mono text-[var(--code-foreground)] truncate">' + escapeHtml(cmd) + "</div>" +
+              '<div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">' +
+                '<div class="flex items-center gap-1.5">' +
+                  '<button type="button" data-action="run-current-chat" ' + (!dispatchAllowed ? "disabled" : "") + ' class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold ' + (!dispatchAllowed ? "opacity-45 cursor-not-allowed" : "cursor-pointer") + '">Run in This Chat</button>' +
+                  '<button type="button" data-action="copy-command" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--content)] text-xs cursor-pointer hover:border-[var(--primary)]">Copy</button>' +
+                "</div>" +
+                '<button type="button" data-action="open-full-cockpit" class="text-[11px] font-medium text-[var(--link)] hover:underline cursor-pointer">Open Full Cockpit &rarr;</button>' +
+              "</div>" +
+            "</div>" +
+          "</div>";
+
+        const cardB =
+          '<div class="space-y-1.5">' +
+            '<div class="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">' +
+              '<span>Tool Result: <span class="font-mono text-[var(--foreground)]">show_sdlc_status</span></span>' +
+              '<span class="px-1.5 py-0.5 rounded font-mono text-[10px] border border-[var(--success)] text-[var(--success)]">Height &lt;= 450px target (~240px)</span>' +
+            "</div>" +
+            '<div class="max-h-[450px] overflow-hidden rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-3 space-y-2.5">' +
+              '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                '<div class="flex items-center gap-2 min-w-0">' +
+                  '<span class="text-xs font-semibold truncate">' + escapeHtml(repo.name) + "</span>" +
+                  '<span class="text-[11px] font-mono text-[var(--muted-foreground)] truncate">' + escapeHtml(repo.spec_kit.active_feature_dir || "0 features") + "</span>" +
+                "</div>" +
+                '<span class="px-2 py-0.5 rounded text-[10px] font-semibold border border-[var(--border)] bg-[var(--content)]" style="color:' + currentVis.fg + '">P' + currentPhaseId + " · " + escapeHtml(currentVis.badgeText) + (repo.telemetry && repo.telemetry.status === "waiting_approval" ? " · " + repo.telemetry.heartbeat_age_minutes + "m" : "") + "</span>" +
+              "</div>" +
+              '<div class="flex items-center gap-1 pt-0.5">' + miniDotsHtml + "</div>" +
+              '<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[var(--content)] border border-[var(--border)] rounded-md px-2.5 py-1.5">' +
+                '<span>Tasks: <strong class="font-mono">' + tp.completed + "/" + tp.total + " (" + tp.percent + "%)</strong></span>" +
+                '<span class="font-mono">' + (repo.pr.state === "pending" ? "PR: Refreshing..." : repo.pr.state === "unavailable" ? "PR: Unavailable" : repo.pr.number ? "PR #" + repo.pr.number + " · CI " + repo.pr.ci_rollup : "PR: none") + "</span>" +
+              "</div>" +
+              '<div class="flex items-center justify-between gap-2 text-xs">' +
+                '<span class="text-[11px] text-[var(--muted-foreground)] truncate">' + escapeHtml(currentPhaseDef.short + ": " + currentPhaseInfo.detail) + "</span>" +
+                '<button type="button" data-action="open-full-cockpit" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-[11px] font-semibold shrink-0 cursor-pointer">Open Full Cockpit</button>' +
+              "</div>" +
+            "</div>" +
+          "</div>";
+
+        return (
+          '<div class="space-y-4">' +
+            renderErrorStateBanners("inline") +
+            '<div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-2.5 text-xs flex items-start gap-2">' +
+              '<span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[10px] font-mono font-semibold shrink-0">USER</span>' +
+              '<span class="text-[var(--foreground)]">Show me the e2e-sdlc launcher and current pipeline progress for this repo.</span>' +
+            "</div>" +
+            '<div class="space-y-4 pl-2 border-l-2 border-[var(--border)]">' +
+              cardA +
+              cardB +
+            "</div>" +
+          "</div>"
+        );
+      }
+
+      // =========================================================================
+      // 11. Traceability Drawer / Footer (US1..US5, FR-001..FR-022)
+      // =========================================================================
+
+      function renderTraceabilityFooter() {
+        const filters = ["ALL", "US1", "US2", "US3", "US4", "US5"];
+        const rows = TRACEABILITY_ROWS.filter(function (row) {
+          return state.traceFilter === "ALL" || row.us.indexOf(state.traceFilter) !== -1;
+        });
+
+        const filterPills = filters.map(function (f) {
+          const active = state.traceFilter === f;
+          return '<button type="button" data-action="set-trace-filter" data-us="' + f + '" class="px-2 py-0.5 rounded text-[11px] font-mono border cursor-pointer ' + (active ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold" : "border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]") + '">' + f + "</button>";
+        }).join("");
+
+        return (
+          '<footer id="traceability-drawer" class="bg-[var(--card)] border border-[var(--card-border)] rounded-xl p-4 space-y-3">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div class="flex items-center gap-2">' +
+                '<h2 class="text-sm font-semibold m-0">Requirements &amp; Component Traceability Matrix (US1..US5 · FR-001..FR-022)</h2>' +
+              "</div>" +
+              '<div class="flex flex-wrap items-center gap-1.5">' +
+                filterPills +
+                '<button type="button" data-action="toggle-trace-drawer" class="ml-2 px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-xs cursor-pointer">' + (state.traceExpanded ? "Collapse" : "Expand") + "</button>" +
+              "</div>" +
+            "</div>" +
+            (state.traceExpanded
+              ? '<div class="overflow-x-auto">' +
+                  '<table class="w-full text-left border-collapse text-xs">' +
+                    '<thead><tr class="border-b border-[var(--border)] text-[11px] text-[var(--muted-foreground)]">' +
+                      '<th class="py-2 pr-3 font-medium">UI Widget / Capability</th>' +
+                      '<th class="py-2 pr-3 font-medium">User Stories</th>' +
+                      '<th class="py-2 pr-3 font-medium">FR Coverage</th>' +
+                      '<th class="py-2 pr-3 font-medium">Target Modules</th>' +
+                      '<th class="py-2 font-medium">Verified Edge-Case &amp; Council Behavior</th>' +
+                    "</tr></thead>" +
+                    '<tbody class="divide-y divide-[var(--border)]">' +
+                      rows.map(function (r) {
+                        return (
+                          "<tr>" +
+                            '<td class="py-2 pr-3 font-medium align-top">' + escapeHtml(r.widget) + "</td>" +
+                            '<td class="py-2 pr-3 font-mono text-[11px] text-[var(--primary)] align-top whitespace-nowrap">' + escapeHtml(r.us) + "</td>" +
+                            '<td class="py-2 pr-3 font-mono text-[11px] align-top whitespace-nowrap">' + escapeHtml(r.fr) + "</td>" +
+                            '<td class="py-2 pr-3 font-mono text-[11px] text-[var(--muted-foreground)] align-top">' + escapeHtml(r.files) + "</td>" +
+                            '<td class="py-2 text-[11px] text-[var(--muted-foreground)] align-top">' + escapeHtml(r.edge) + "</td>" +
+                          "</tr>"
+                        );
+                      }).join("") +
+                    "</tbody>" +
+                  "</table>" +
+                "</div>"
+              : "") +
+          "</footer>"
+        );
+      }
+
+      // =========================================================================
+      // 12. Render Loop & Delegated Interaction Handlers
+      // =========================================================================
+
+      function render() {
+        const root = document.getElementById("app");
+        if (!root) return;
+        root.innerHTML =
+          renderTopSpecHeader() +
+          renderSimulatedStage() +
+          renderTraceabilityFooter();
+      }
+
+      document.addEventListener("click", function (ev) {
+        const target = ev.target.closest("[data-action]");
+        if (!target) return;
+        const action = target.getAttribute("data-action");
+
+        if (action === "set-surface") {
+          const nextSurface = target.getAttribute("data-surface");
+          state.surface = nextSurface;
+          if (nextSurface === "global") state.viewport = "960";
+          else if (nextSurface === "cockpit" || nextSurface === "launcher") state.viewport = "420";
+          render();
+          return;
+        }
+
+        if (action === "open-full-cockpit") {
+          state.surface = "cockpit";
+          state.viewport = "420";
+          showToast("info", "Navigated to Full Side Pane Cockpit", "Called open_sdlc_cockpit -> view_hint='cockpit'");
+          return;
+        }
+
+        if (action === "set-state") {
+          state.viewState = target.getAttribute("data-state");
+          state.prLoadedInLoadingState = false;
+          state.staleDismissed = false;
+          state.presetError = null;
+          state.repoError = null;
+          if (state.viewState === "error") {
+            state.selectedPhaseId = "5";
+          } else if (state.viewState === "populated" && state.populatedFixture === "phase55") {
+            state.selectedPhaseId = "5.5";
+          } else if (state.viewState === "empty") {
+            state.selectedPhaseId = "0";
+          } else {
+            state.selectedPhaseId = "9";
+          }
+          render();
+          return;
+        }
+
+        if (action === "set-viewport") {
+          state.viewport = target.getAttribute("data-viewport");
+          render();
+          return;
+        }
+
+        if (action === "set-pop-fixture") {
+          const fix = target.getAttribute("data-fixture");
+          state.populatedFixture = fix;
+          if (fix === "phase55") {
+            state.activeRepoIndex = 1;
+            state.selectedPhaseId = "5.5";
+          } else {
+            state.activeRepoIndex = 0;
+            state.selectedPhaseId = "9";
+          }
+          render();
+          return;
+        }
+
+        if (action === "set-empty-sub") {
+          state.emptySubState = target.getAttribute("data-sub");
+          render();
+          return;
+        }
+
+        if (action === "select-phase") {
+          state.selectedPhaseId = target.getAttribute("data-phase");
+          render();
+          return;
+        }
+
+        if (action === "set-mode") {
+          const m = target.getAttribute("data-mode");
+          state.launcher.mode = m;
+          if (m === "no_optionals") {
+            state.launcher.council = false;
+            state.launcher.boost = false;
+          }
+          render();
+          return;
+        }
+
+        if (action === "toggle-flag") {
+          if (target.hasAttribute("disabled")) return;
+          const flag = target.getAttribute("data-flag");
+          state.launcher[flag] = !state.launcher[flag];
+          render();
+          return;
+        }
+
+        if (action === "set-prompt-mode") {
+          state.launcher.prompt_mode = target.getAttribute("data-pmode");
+          render();
+          return;
+        }
+
+        if (action === "apply-vector") {
+          const vid = target.getAttribute("data-vector");
+          const vec = GOLDEN_VECTORS.find(function (v) { return v.id === vid; });
+          if (vec) {
+            state.launcher = Object.assign({}, vec.config);
+            showToast("info", "Applied " + vec.label, buildCommandString(state.launcher));
+          }
+          return;
+        }
+
+        if (action === "save-preset") {
+          const trimmed = (state.presetNameDraft || "").trim();
+          if (!trimmed) {
+            state.presetError = { error_code: "preset_name_empty", error_message: "Preset name cannot be empty or whitespace-only." };
+            render();
+            return;
+          }
+          const lower = trimmed.toLowerCase();
+          const byName = state.presets.find(function (p) { return p.name.toLowerCase() === lower; });
+          const id = lower.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "preset";
+          if (byName) {
+            byName.config = normalizeLauncherConfig(state.launcher);
+            byName.updated_at = new Date().toISOString();
+            state.selectedPresetId = byName.id;
+            state.presetError = null;
+            showToast("success", "Preset Updated Atomically", "Saved '" + byName.name + "' under state.json.lock");
+          } else if (state.presets.length >= 25) {
+            state.presetError = { error_code: "max_presets_reached", error_message: "Maximum of 25 saved presets reached." };
+            render();
+          } else {
+            const created = { id: id, name: trimmed, updated_at: new Date().toISOString(), config: normalizeLauncherConfig(state.launcher) };
+            state.presets.unshift(created);
+            state.selectedPresetId = created.id;
+            state.presetError = null;
+            showToast("success", "Preset Created Atomically", "Saved '" + created.name + "' (" + state.presets.length + "/25)");
+          }
+          return;
+        }
+
+        if (action === "delete-preset") {
+          if (!state.selectedPresetId) return;
+          const idx = state.presets.findIndex(function (p) { return p.id === state.selectedPresetId; });
+          if (idx !== -1) {
+            const removed = state.presets.splice(idx, 1)[0];
+            state.selectedPresetId = state.presets[0] ? state.presets[0].id : "";
+            state.presetError = null;
+            showToast("info", "Preset Deleted", "Removed '" + removed.name + "' from state.json");
+          }
+          return;
+        }
+
+        if (action === "demo-preset-conflict") {
+          state.presetError = { error_code: "preset_name_conflict", error_message: "Preset ID 'fast-core-delivery' cannot be renamed to 'Full Quality Gate' (conflicts case-insensitively with existing preset)." };
+          render();
+          return;
+        }
+
+        if (action === "demo-preset-cap") {
+          state.presetError = { error_code: "max_presets_reached", error_message: "Cannot create 26th preset; cap of 25 reached. Overwrite an existing preset by name or delete one." };
+          render();
+          return;
+        }
+
+        if (action === "test-invalid-repo") {
+          state.repoError = { error_code: "invalid_repo_path", error_message: "Path 'C:\\workspaces\\bad..path' does not exist. Preserved valid active_repo." };
+          render();
+          return;
+        }
+
+        if (action === "clear-inline-errors") {
+          state.repoError = null;
+          state.presetError = null;
+          if (state.viewState === "error") state.viewState = "populated";
+          render();
+          return;
+        }
+
+        if (action === "copy-init-cmd") {
+          copyToClipboard("specify init --here --integration agy --script py", "Copied Spec-Kit Init Command");
+          return;
+        }
+
+        if (action === "copy-command") {
+          const cmd = buildCommandString(state.launcher);
+          const repo = getActiveRepoModel();
+          state.recentLaunches.unshift({ id: "lnch-" + Date.now(), repo: repo.name, command: cmd, target: "copied", launched_at: "just now" });
+          copyToClipboard(cmd, "Copied /e2e-sdlc Command (Recorded target='copied')");
+          return;
+        }
+
+        if (action === "run-current-chat") {
+          if (target.hasAttribute("disabled")) return;
+          const cmd = buildCommandString(state.launcher);
+          const repo = getActiveRepoModel();
+          state.recentLaunches.unshift({ id: "lnch-" + Date.now(), repo: repo.name, command: cmd, target: "current", launched_at: "just now" });
+          showToast("success", "Dispatched to Active Chat (app.sendMessage)", cmd);
+          return;
+        }
+
+        if (action === "run-background") {
+          if (target.hasAttribute("disabled")) return;
+          const cmd = buildCommandString(state.launcher);
+          const repo = getActiveRepoModel();
+          state.recentLaunches.unshift({ id: "lnch-" + Date.now(), repo: repo.name, command: cmd, target: "new_background", launched_at: "just now" });
+          showToast("success", "Dispatched to New Background Conversation (_meta target='new')", cmd);
+          return;
+        }
+
+        if (action === "toggle-bg-cap") {
+          state.backgroundSupported = !state.backgroundSupported;
+          if (!state.backgroundSupported) {
+            showToast("warning", "Host Rejected Background Target", "Disabled Run in Background for this session; Run in This Chat & Copy Command stay active.");
+          } else {
+            render();
+          }
+          return;
+        }
+
+        if (action === "open-artifact") {
+          const relPath = target.getAttribute("data-path");
+          const label = target.getAttribute("data-label");
+          const repo = getActiveRepoModel();
+          const fullPath = repo.path + "\\" + relPath.replace(/\//g, "\\");
+          if (state.surface === "global") {
+            showToast("warning", "Global Sidebar: toggle-aux-pane returned { isError: true }", "No side pane in Global view. Fallback path: " + fullPath, fullPath);
+          } else {
+            state.lastAuxTab = { label: label, path: relPath };
+            showToast("success", "Opened in Side-Pane Tab (toggle-aux-pane -> fileView)", "file:///" + fullPath.replace(/\\/g, "/"));
+          }
+          return;
+        }
+
+        if (action === "open-pr-link") {
+          const url = target.getAttribute("data-url");
+          showToast("info", "Host Call: app.openLink", url);
+          return;
+        }
+
+        if (action === "complete-pr-load") {
+          state.prLoadedInLoadingState = true;
+          showToast("success", "Background Poll Complete (refresh_pr=True)", "PR #42 · CI Passing (5/5) hydrated off-loop without blocking local cockpit.");
+          return;
+        }
+
+        if (action === "manual-refresh") {
+          showToast("info", "Snapshot Refreshed (app_get_snapshot)", "Atomic state.json + local git/filesystem + cached PR state (<250ms).");
+          return;
+        }
+
+        if (action === "dismiss-stale") {
+          state.staleDismissed = true;
+          showToast("success", "Dismissed Stale Telemetry (app_clear_stale_telemetry)", "Marked run dismissed under state.json.lock; repo files untouched.");
+          return;
+        }
+
+        if (action === "restore-stale") {
+          state.staleDismissed = false;
+          render();
+          return;
+        }
+
+        if (action === "copy-toast") {
+          if (state.toast && state.toast.copyValue) {
+            copyToClipboard(state.toast.copyValue, "Copied Artifact Path");
+          }
+          return;
+        }
+
+        if (action === "dismiss-toast") {
+          state.toast = null;
+          render();
+          return;
+        }
+
+        if (action === "set-trace-filter") {
+          state.traceFilter = target.getAttribute("data-us");
+          state.traceExpanded = true;
+          render();
+          return;
+        }
+
+        if (action === "jump-trace") {
+          state.traceFilter = target.getAttribute("data-us");
+          state.traceExpanded = true;
+          render();
+          const el = document.getElementById("traceability-drawer");
+          if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth" });
+          return;
+        }
+
+        if (action === "toggle-trace-drawer") {
+          state.traceExpanded = !state.traceExpanded;
+          render();
+          return;
+        }
+
+        if (action === "toggle-standalone-theme") {
+          state.standaloneThemeMode = state.standaloneThemeMode === "dark" ? "light" : "dark";
+          applyStandalonePalette(state.standaloneThemeMode);
+          render();
+        }
+      });
+
+      document.addEventListener("change", function (ev) {
+        const target = ev.target.closest("[data-action]");
+        if (!target) return;
+        const action = target.getAttribute("data-action");
+
+        if (action === "select-repo") {
+          const val = target.value;
+          if (val === "missing") {
+            state.viewState = "empty";
+            state.emptySubState = "missing_specify";
+            state.selectedPhaseId = "0";
+          } else if (val === "zero") {
+            state.viewState = "empty";
+            state.emptySubState = "zero_features";
+            state.selectedPhaseId = "2";
+          } else {
+            const idx = parseInt(val, 10);
+            state.activeRepoIndex = isNaN(idx) ? 0 : idx;
+            if (state.viewState === "empty") state.viewState = "populated";
+            state.populatedFixture = idx === 1 ? "phase55" : "phase9";
+            state.selectedPhaseId = idx === 1 ? "5.5" : (idx === 2 || idx === 3) ? "11" : "9";
+          }
+          state.repoError = null;
+          render();
+          return;
+        }
+
+        if (action === "select-preset") {
+          const pid = target.value;
+          state.selectedPresetId = pid;
+          const preset = state.presets.find(function (p) { return p.id === pid; });
+          if (preset) {
+            state.launcher = Object.assign({}, preset.config);
+            state.presetNameDraft = preset.name;
+            state.presetError = null;
+            showToast("info", "Applied Preset: " + preset.name, buildCommandString(state.launcher));
+          } else {
+            render();
+          }
+        }
+      });
+
+      document.addEventListener("input", function (ev) {
+        const target = ev.target.closest("[data-action]");
+        if (!target) return;
+        const action = target.getAttribute("data-action");
+
+        if (action === "input-preset-name") {
+          state.presetNameDraft = target.value;
+          return;
+        }
+
+        if (action === "input-prompt-text") {
+          const pos = target.selectionStart;
+          state.launcher.prompt_text = target.value;
+          render();
+          const restored = document.querySelector('[data-action="input-prompt-text"]');
+          if (restored && typeof restored.focus === "function") {
+            restored.focus();
+            if (typeof pos === "number" && restored.setSelectionRange) {
+              restored.setSelectionRange(pos, pos);
+            }
+          }
+          return;
+        }
+
+        if (action === "input-prompt-file") {
+          const pos = target.selectionStart;
+          state.launcher.prompt_file = target.value;
+          render();
+          const restored = document.querySelector('[data-action="input-prompt-file"]');
+          if (restored && typeof restored.focus === "function") {
+            restored.focus();
+            if (typeof pos === "number" && restored.setSelectionRange) {
+              restored.setSelectionRange(pos, pos);
+            }
+          }
+        }
+      });
+
+      // =========================================================================
+      // 13. Antigravity Theme Integration & Standalone Fallback Guard
+      // =========================================================================
+
+      const DARK_FALLBACK = {
+        "--background": "#0f172a", "--content": "#0f172a", "--card": "#1e293b",
+        "--sidebar": "#111827", "--border": "#334155", "--card-border": "#334155",
+        "--foreground": "#f8fafc", "--muted-foreground": "#94a3b8", "--placeholder": "#64748b",
+        "--code-foreground": "#e2e8f0", "--primary": "#38bdf8", "--primary-foreground": "#082f49",
+        "--secondary": "#1e293b", "--secondary-foreground": "#e2e8f0",
+        "--accent": "#818cf8", "--link": "#38bdf8", "--success": "#22c55e",
+        "--warning": "#f59e0b", "--error": "#ef4444",
+        "--chart-1": "#38bdf8", "--chart-2": "#34d399", "--chart-3": "#fbbf24",
+        "--chart-4": "#a78bfa", "--chart-5": "#f472b6", "--chart-6": "#2dd4bf"
+      };
+
+      const LIGHT_FALLBACK = {
+        "--background": "#f8fafc", "--content": "#f1f5f9", "--card": "#ffffff",
+        "--sidebar": "#f1f5f9", "--border": "#cbd5e1", "--card-border": "#e2e8f0",
+        "--foreground": "#0f172a", "--muted-foreground": "#475569", "--placeholder": "#94a3b8",
+        "--code-foreground": "#0f172a", "--primary": "#0284c7", "--primary-foreground": "#ffffff",
+        "--secondary": "#e2e8f0", "--secondary-foreground": "#1e293b",
+        "--accent": "#4f46e5", "--link": "#0284c7", "--success": "#16a34a",
+        "--warning": "#d97706", "--error": "#dc2626",
+        "--chart-1": "#0284c7", "--chart-2": "#16a34a", "--chart-3": "#d97706",
+        "--chart-4": "#6366f1", "--chart-5": "#db2777", "--chart-6": "#0d9488"
+      };
+
+      function applyStandalonePalette(mode) {
+        const palette = mode === "light" ? LIGHT_FALLBACK : DARK_FALLBACK;
+        for (const [k, v] of Object.entries(palette)) {
+          document.documentElement.style.setProperty(k, v);
+        }
+      }
+
+      (function applyStandaloneFallbackIfNeeded() {
+        const cs = getComputedStyle(document.documentElement);
+        if (cs.getPropertyValue("--background").trim()) {
+          state.isHostThemed = true;
+          return;
+        }
+        applyStandalonePalette(state.standaloneThemeMode);
+      })();
+
+      window.addEventListener("themechange", function () {
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
