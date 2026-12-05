@@ -4,8 +4,10 @@
 
 .DESCRIPTION
     graph-engineering/skills/ is the single source of truth for the shared SDLC skills.
-    This script mirrors each skill folder into the global Antigravity plugin
-    (~/.gemini/config/plugins/swarm-dev-core/skills/<name>) so every project and chat sees the same skills.
+    This script mirrors each skill folder and the portable sdlc_mcp package into the global
+    Antigravity plugin (~/.gemini/config/plugins/swarm-dev-core) and merges the portable
+    e2e_sdlc server entry into mcp_config.json so every project and chat sees the same skills
+    and MCP tools.
 
     IMPORTANT: Real directories are required. NTFS Directory Junctions (reparse points) must NOT
     be used because Antigravity's filesystem crawler ignores reparse points during skill discovery.
@@ -29,9 +31,14 @@ $SharedSkills = @(
     "user-story-refining"
 )
 
-$RepoSkillsDir = (Resolve-Path (Join-Path $PSScriptRoot "..\skills")).Path
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$RepoSkillsDir = Join-Path $RepoRoot "skills"
 if (-not (Test-Path $PluginSkillsDir)) {
     New-Item -ItemType Directory -Path $PluginSkillsDir -Force | Out-Null
+}
+$PluginRoot = Split-Path $PluginSkillsDir.TrimEnd('\', '/') -Parent
+if ([string]::IsNullOrWhiteSpace($PluginRoot)) {
+    $PluginRoot = Split-Path ([IO.Path]::GetFullPath($PluginSkillsDir)) -Parent
 }
 
 foreach ($name in $SharedSkills) {
@@ -52,6 +59,10 @@ foreach ($name in $SharedSkills) {
 
     # Mirror directory contents, excluding temporary cache files
     robocopy $source $target /MIR /XD __pycache__ /NJH /NJS /NDL /NC /NS | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+        throw "robocopy failed syncing skill '$name' with exit code $LASTEXITCODE"
+    }
+    $global:LASTEXITCODE = 0
     Write-Host "synced   $name -> $target"
 
     $legacyStandalone = Join-Path $HOME ".gemini\config\skills\$name"
@@ -62,7 +73,7 @@ foreach ($name in $SharedSkills) {
 
 # Global, operator-editable skill configs. Stored outside skills/ so /MIR never overwrites them;
 # seeded once from the shipped defaults and never replaced afterwards.
-$GlobalConfigDir = Join-Path (Split-Path $PluginSkillsDir -Parent) "config"
+$GlobalConfigDir = Join-Path $PluginRoot "config"
 $SeedConfigs = @{
     "architect-council-review.json" = (Join-Path $RepoSkillsDir "architect-council-review\council-config.default.json")
 }
@@ -78,3 +89,83 @@ foreach ($entry in $SeedConfigs.GetEnumerator()) {
         Write-Host "seeded   $dest"
     }
 }
+
+# Mirror sdlc_mcp Python package into plugin root as a real directory (excluding caches).
+$RepoSdlcSrc = Join-Path $RepoRoot "sdlc_mcp"
+$PluginSdlcDest = Join-Path $PluginRoot "sdlc_mcp"
+if (-not (Test-Path -LiteralPath $RepoSdlcSrc)) {
+    throw "Source package not found: $RepoSdlcSrc"
+}
+
+$existingSdlc = Get-Item -LiteralPath $PluginSdlcDest -Force -ErrorAction SilentlyContinue
+if ($existingSdlc) {
+    $isSdlcLink = [bool]($existingSdlc.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    if ($isSdlcLink) {
+        [IO.Directory]::Delete($PluginSdlcDest)
+    }
+}
+
+robocopy $RepoSdlcSrc $PluginSdlcDest /MIR /XD __pycache__ .pytest_cache *.egg-info /NJH /NJS /NDL /NC /NS | Out-Null
+if ($LASTEXITCODE -ge 8) {
+    throw "robocopy failed syncing sdlc_mcp with exit code $LASTEXITCODE"
+}
+$global:LASTEXITCODE = 0
+Write-Host "synced   sdlc_mcp -> $PluginSdlcDest"
+
+# Resolve a usable Python interpreter and merge portable e2e_sdlc entry into mcp_config.json.
+function Test-PythonCandidate {
+    param(
+        [string]$Executable,
+        [string[]]$PrefixArgs = @()
+    )
+    $prevPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        & $Executable @PrefixArgs -c "import sys" 2>$null | Out-Null
+        $ok = ($LASTEXITCODE -eq 0)
+        $global:LASTEXITCODE = 0
+        return $ok
+    } catch {
+        $global:LASTEXITCODE = 0
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevPreference
+    }
+}
+
+$PluginSyncScript = Join-Path $RepoSdlcSrc "plugin_sync.py"
+if (-not (Test-Path -LiteralPath $PluginSyncScript)) {
+    throw "Plugin sync script not found: $PluginSyncScript"
+}
+
+$PythonExe = $null
+$PythonPrefixArgs = @()
+$VenvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+
+if (Test-Path -LiteralPath $VenvPython) {
+    $PythonExe = $VenvPython
+} else {
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($pyCmd -and (Test-PythonCandidate -Executable $pyCmd.Source)) {
+        $PythonExe = $pyCmd.Source
+    }
+    if (-not $PythonExe) {
+        $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
+        if ($pyLauncher -and (Test-PythonCandidate -Executable $pyLauncher.Source -PrefixArgs @("-3"))) {
+            $PythonExe = $pyLauncher.Source
+            $PythonPrefixArgs = @("-3")
+        }
+    }
+}
+
+if (-not $PythonExe) {
+    throw "No usable Python interpreter found (.venv\Scripts\python.exe, python, or py -3) to run $PluginSyncScript"
+}
+
+$McpConfigPath = Join-Path $PluginRoot "mcp_config.json"
+& $PythonExe @PythonPrefixArgs "$PluginSyncScript" --mcp-config "$McpConfigPath" | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "plugin_sync.py failed with exit code $LASTEXITCODE"
+}
+$global:LASTEXITCODE = 0
+Write-Host "synced   mcp_config -> $McpConfigPath"

@@ -87,3 +87,26 @@ def test_link_global_skills_and_agents_register_e2e_sdlc() -> None:
     assert ".gemini\\config\\skills\\$name" in sync_script
     assert "`e2e-sdlc`" in agents_md
     assert "/e2e-sdlc" in agents_md
+
+
+def test_e2e_sdlc_documents_optional_mcp_telemetry_and_silent_degradation() -> None:
+    skill_md = _repo_root() / "skills" / "e2e-sdlc" / "SKILL.md"
+    content = skill_md.read_text(encoding="utf-8")
+
+    for required_token in (
+        "Optional MCP Cockpit & Live Telemetry Integration",
+        "open_sdlc_cockpit",
+        "report_sdlc_phase",
+        'phase="5.5"',
+        'status="waiting_approval"',
+        'phase="11"',
+        'status="completed"',
+        'status="failed"',
+        "Silent Degradation",
+        "Strictly Bounded Pause Points",
+    ):
+        assert required_token in content, f"SKILL.md missing MCP telemetry requirement: {required_token}"
+
+    lowered = content.lower()
+    assert "unavailable" in lowered and "disabled" in lowered
+    assert "never" in lowered and "block" in lowered and "fail" in lowered
