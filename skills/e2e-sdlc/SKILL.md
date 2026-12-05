@@ -80,6 +80,27 @@ Orchestrates the complete requirement-to-PR lifecycle in a Spec-Kit initialized 
 
 ---
 
+## Optional MCP Cockpit & Live Telemetry Integration
+
+When the `e2e_sdlc` MCP server (`swarm-dev-core`) is enabled in the active session, `/e2e-sdlc` can stream live progress to the Pipeline Cockpit using two optional tools:
+
+1. **Best-Effort Cockpit Launch (Phase 0)**:
+   - At Phase 0 startup (once the target repository is known), if `open_sdlc_cockpit` is present in your active toolset, call `open_sdlc_cockpit(repo_path="<repo-root>")` once to open/refresh the live cockpit view.
+2. **Phase Transition Telemetry (`report_sdlc_phase`)**:
+   - If `report_sdlc_phase` is present in your active toolset, emit concise phase transitions (`repo_path`, `phase` in `"0".."11"` or `"5.5"`, `status` in `"in_progress" | "waiting_approval" | "completed" | "failed" | "skipped"`, optional `run_id`, `feature_dir`, normalized `flags`, and short `note` <= 500 chars):
+     - **Phase 0**: `phase="0", status="in_progress"` (capture returned `run_id` for subsequent updates) -> `status="completed"`.
+     - **Phases 1–10**: emit `status="in_progress"` on entry (including `feature_dir="specs/<NNN-short-name>"` starting in Phase 3) and `status="completed"` on completion (or `status="skipped"` when `--no-optionals` or `--no-visuals` skips an optional phase).
+     - **Phase 5.5 Visual Approval Gate**: immediately before pausing on `ask_question`, call `report_sdlc_phase(..., phase="5.5", status="waiting_approval", note="Waiting for visual design approval")`; after approval, emit `phase="5.5", status="completed"`.
+     - **Phase 11 Completion**: emit `report_sdlc_phase(..., phase="11", status="completed", note="PR created")` when the workflow finishes.
+     - **Fatal Error / Halt**: if a fatal error stops execution (e.g., missing `.specify/` at Phase 0, `--council` deadlock exit `2`, or an unrecoverable build/test error), emit `report_sdlc_phase(..., phase="<current-phase>", status="failed", note="<concise error reason>")`.
+3. **Silent Degradation (MANDATORY)**:
+   - MCP cockpit and telemetry calls are **strictly optional**. If `open_sdlc_cockpit` or `report_sdlc_phase` is unavailable, disabled, unconfigured, times out, or returns an error:
+     - **Silently ignore** the missing or failed tool call and proceed immediately with `/e2e-sdlc`.
+     - **NEVER** block, stall, retry excessively (zero retries on failure), abort, or surface warnings/prompts to the user because MCP telemetry is unavailable.
+     - **NEVER** alter the **Strictly Bounded Pause Points** or any CLI flag behavior (`--full`, `--no-optionals`, `--swarm`, `--council`, `--boost`, `--auto-approve`, `--no-visuals`, `--watch-ci`, `--prompt`).
+
+---
+
 ## Execution Pipeline
 
 ### Phase 0: Pre-Flight Validation & Project Discovery

@@ -1,0 +1,48 @@
+# MCP Apps & Packaging Quality Checklist: Interactive `e2e-sdlc` Process Manager
+
+**Purpose**: Validate requirements completeness, clarity, consistency, measurability, and visual-to-spec alignment before task breakdown and parallel implementation (`Audience: PR Reviewer`, `Depth: Standard`).
+**Created**: 2026-12-05
+**Feature**: [spec.md](../spec.md) | [plan.md](../plan.md) | [data-model.md](../data-model.md) | [contracts/mcp-tools-contract.md](../contracts/mcp-tools-contract.md)
+
+**Review Ownership**: Reviewer-owned requirements-quality validation checklist. Each `[x]` indicates the requirement quality criterion has been verified across the specification, data model, contracts, and approved visual prototypes; it does not attest completion of implementation code.
+
+## MCP Apps Wire Contract, CSP & Capability Security
+
+- [x] CHK001 Are all three UI surfaces (`aux_pane`, `global`, `inline`) and their distinct tool entrypoints (`open_sdlc_cockpit`, `show_sdlc_launcher`, `show_sdlc_status`) explicitly mapped with required `_meta.ui.resourceUri` and `com.google.antigravity/ui.entrypoints` schemas? [Completeness, Spec §FR-001, Contract §2–§3.1]
+- [x] CHK002 Is empty `{}` invocation behavior unambiguously defined for every UI-bound entrypoint tool, including Antigravity's `.gemini/config/plugins/` working-directory exclusion during auto-detection? [Clarity, Spec §FR-002, Plan §Boost Audit, Contract §3.1]
+- [x] CHK003 Are strict SEP-1865 / Antigravity CSP constraints (`default-src 'none'`, zero external CDNs/fonts/network fetches, zero `localStorage`/`IndexedDB`) quantified with explicit size and self-containment requirements (`< 500 KiB` target, `< 10 MiB` max)? [Measurability, Spec §FR-020, Constitution §IV, Contract §1]
+- [x] CHK004 Are host capability checks (`caps?.message`, `target: "new"` background dispatch isolation, `caps?.openLinks`, and `com.google.antigravity/toggle-aux-pane` `-32601`/`isError` fallback) specified with exact degraded UI behavior rather than ambiguous failure modes? [Completeness, Spec §FR-008–§FR-009, §FR-015, Contract §4]
+- [x] CHK005 Are uniform error signaling contracts (`{ok, error_code, error_message}` envelope without `isError=True` for domain errors), bounded `ErrorCode` values (`invalid_repo_path`, `preset_name_empty`, `preset_name_conflict`, `max_presets_reached`, `preset_not_found`, `invalid_config`), and `initial_preset_id` on `CockpitSnapshot` consistently defined across both data model and interface contract? [Consistency, DataModel §2, Contract §3.3, Council #4]
+- [x] CHK006 Are `CallToolResult` snapshot payload size constraints unified across all planning artifacts (`< 64 KiB` budget via artifact metadata-only summaries, `prompt_text <= 1500` chars, `recent_launches` snapshot command preview `<= 400` chars)? [Consistency, Plan §Council #7, DataModel §1–§2]
+- [x] CHK007 Are path-traversal and shell-injection boundaries for `--prompt` inputs (`prompt_file` `resolve()` + `is_relative_to(repo_path)`, NUL/control-byte rejection, `None` with warning for out-of-repo files, and canonical escaping rules matching golden vectors) explicitly defined and testable? [Clarity, Spec §FR-006, Contract §3.3 & §5]
+
+## Hybrid State, Telemetry Merge & Non-Blocking Subprocesses
+
+- [x] CHK008 Are all mutually exclusive flag normalization rules (`--no-optionals` clearing `--boost` and `--council` while preserving `--swarm`, `--auto-approve`, `--no-visuals`, `--watch-ci`; `--auto-approve` + `--no-visuals` warning badge) consistent across specification, data model, and `skills/e2e-sdlc/SKILL.md`? [Consistency, Spec §FR-004–§FR-005, DataModel §1]
+- [x] CHK009 Are missing-`.specify/` pre-flight semantics unambiguously defined to disable direct chat dispatch while keeping **Copy Command** and copyable `specify init --here --integration agy --script py` enabled? [Clarity, Spec §US1-AC4 & §FR-003]
+- [x] CHK010 Does the 13-milestone phase inference specification cleanly resolve Phase `0` through Phase `11` (including `5.5`) with deterministic rules aligned to US2 AC1's starting fixture (including filled `constitution.md` and `checklists/requirements.md`)? [Completeness, Spec §US2-AC1 & §FR-010–§FR-011, DataModel §3, Council #6]
+- [x] CHK011 Are `RunStatus` transitions (`failed`, `waiting_approval`, Phase 11 `completed`, default `running`) and hybrid telemetry merge precedence clearly specified, including `waiting_approval` staleness exemption, dismissal via `app_clear_stale_telemetry`, and Phase 6/7 artifact supersession? [Completeness, Spec §FR-016–§FR-017, DataModel §1 & §3, Council #5]
+- [x] CHK012 Are `feature_dir == ""` scoping restrictions (matching only while non-stale and overlaying only Phases `0..2`) and stale-run non-masking rules (flagging only `current_phase` unless already filesystem-completed) consistently documented to prevent cross-feature bleed-through? [Consistency, Spec §Clarifications, DataModel §3, Council #5]
+- [x] CHK013 Are cross-process store concurrency and atomic persistence requirements (`threading.RLock`, `state.json.lock` via `msvcrt.locking`/`fcntl.flock`, disk re-read under lock, `state.json.bak` recovery, `fsync` + retry `os.replace`) specified without single-process assumptions? [Resilience, Spec §Edge Cases, Constitution §Technology, Council #1]
+- [x] CHK014 Are non-blocking remote PR inspection rules quantified with a `< 1s` initial snapshot requirement (`open_sdlc_cockpit` and `app_get_snapshot(refresh_pr=False)` returning `pr.state="pending"` on cold/expired cache without synchronous `gh`, 20s TTL cache, off-loop execution, and missing/offline `gh` degradation to `"unavailable"`)? [Measurability, Spec §SC-002 & §FR-013, Contract §3.1 & §3.3, Council #2]
+- [x] CHK015 Are UI polling concurrency limits (`<= 1` active refresh at a time well below the `4`-call host cap, immediate pending PR hydration, adaptive 3s active / 15s idle cadence, and visibility pause) explicitly bounded? [Measurability, Spec §FR-018, Contract §4]
+- [x] CHK016 Are `skills/e2e-sdlc/SKILL.md` telemetry hooks strictly defined as optional (`open_sdlc_cockpit`, `report_sdlc_phase`) with silent degradation and zero impact on existing `/e2e-sdlc` flags or pause gates? [Compatibility, Spec §FR-019 & §US3-AC3, Constitution §V]
+
+## Packaging, CI Parity & Global Plugin Sync
+
+- [x] CHK017 Is the plugin launcher contract completely specified with exact portable server command (`uv run --no-project --with mcp>=2.3.0 --with pydantic>=2.6.0 python -m sdlc_mcp --data-dir ${PLUGIN_DATA}`), `PYTHONPATH=${PLUGIN_ROOT}`, `${PLUGIN_*}` literal-`${` fallback, `sdlc_mcp/` mirroring, and non-destructive single-entry `mcp_config.json` merge? [Completeness, Spec §FR-021, Plan §Plugin Launcher Contract, Council #3]
+- [x] CHK018 Are dependency isolation and pure-Python CI parity requirements defined cleanly (`mcp>=2.3.0` isolated under `[project.optional-dependencies]` `[mcp]`/`[dev]`, prebuilt `sdlc_mcp/assets/app.html` included in Hatchling wheel, `mcp-apps/**/node_modules` & `dist` excluded from `sdist`, and cross-platform plugin sync tests runnable on `ubuntu-latest`)? [Completeness, Spec §SC-007 & §Assumptions, Constitution §III, Council #3 & #7]
+- [x] CHK019 Are developer fast-iteration override semantics (`SDLC_MCP_APP_HTML` env var pointing to a readable file with automatic fallback to packaged `sdlc_mcp/assets/app.html`) specified unambiguously? [Clarity, Spec §FR-022, Contract §1]
+- [x] CHK020 Are explicit v1 non-goals (no markdown editor, no multi-repo portfolio matrix, no in-app Phase 5.5/`--council` approval buttons, no automated `specify init` execution) cleanly enforced across spec, plan, and tool inventory? [Scope, Spec §Explicit Non-Goals]
+
+## Visual-to-Spec Consistency (`architecture.html` & `mockups.html`)
+
+- [x] CHK021 Do the approved interactive mockups in [visuals/mockups.html](../visuals/mockups.html) cover all 3 Antigravity surfaces (`Side Pane: Cockpit`, `Side Pane: Launcher & Presets`, `Global Full-Page Sidebar`, and `Inline Chat Cards <= 450px`) and all 4 UI states (`Populated`, `Empty`, `Loading`, `Error`) defined in the specification? [Coverage, Spec §US1–§US4, Visuals §mockups.html]
+- [x] CHK022 Does the `mockups.html` component hierarchy accurately preserve capability-gating ergonomics (`global` hiding chat-dispatch controls in favor of Copy Command, `Empty` state disabling dispatch when `.specify/` is missing while exposing copyable `init_command`, `Populated`/`Loading` PR hydration & `ci_rollup="failing"` coverage)? [Consistency, Spec §US1-AC4 & §US4-AC1, Visuals §mockups.html]
+- [x] CHK023 Do all data flows, cross-process locking boundaries, non-blocking `refresh_pr` sequences, and FR mappings depicted in [visuals/architecture.html](../visuals/architecture.html) align 1:1 with `data-model.md`, `contracts/mcp-tools-contract.md`, and `plan.md`? [Consistency, Plan §Architecture, Visuals §architecture.html]
+- [x] CHK024 Are visual theme tokens (`--color-background-*`, `--color-text-*`, `--color-border-*`, `--color-ring-*`, `--font-sans` with light/dark support) cleanly mapped between the approved visuals and target React UI requirements without external font/CSS dependencies? [Completeness, Spec §FR-020, Constitution §UI & Theme Adaptation]
+
+## Notes
+
+- All 24 checklist items (`CHK001`–`CHK024`) were audited against `spec.md`, `plan.md`, `data-model.md`, `contracts/mcp-tools-contract.md`, `visuals/architecture.html`, `visuals/mockups.html`, and `.specify/memory/constitution.md` following adoption of all 7 Council Compromise amendments and Phase 5.5 visual QA sign-off.
+- Zero blocking ambiguities or unaddressed gaps remain prior to Phase 7 (`tasks.md`).

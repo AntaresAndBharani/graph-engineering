@@ -20,4 +20,8 @@ venv/
 env/
 .graph/worktrees/
 
+# MCP App frontend build artifacts (committed bundle lives in sdlc_mcp/assets/app.html)
+mcp-apps/**/node_modules/
+mcp-apps/**/dist/
+
 

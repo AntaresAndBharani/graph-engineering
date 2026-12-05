@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>001-e2e-sdlc-mcp-app — Solution Architecture Explorer</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .arch-node {
+      cursor: pointer;
+      transition: transform 120ms ease, opacity 120ms ease;
+    }
+    .arch-node:hover {
+      opacity: 0.94;
+    }
+    .arch-node:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+    .seq-actor {
+      cursor: pointer;
+      transition: opacity 150ms ease;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-6">
+  <div id="app" class="max-w-7xl mx-auto space-y-5">
+    <!-- Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="mono text-xs font-semibold px-2.5 py-0.5 rounded-full border border-[var(--primary)] text-[var(--primary)]">001-e2e-sdlc-mcp-app</span>
+            <span class="mono text-xs px-2.5 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)]">feat/001-e2e-sdlc-mcp-app</span>
+            <span class="text-xs font-medium px-2.5 py-0.5 rounded-full border border-[var(--success)] text-[var(--success)]">Phase 5.5 · Architecture Explorer</span>
+          </div>
+          <h1 class="text-xl font-bold tracking-tight text-[var(--foreground)]">Interactive e2e-sdlc Process Manager MCP App — Solution Architecture</h1>
+          <p class="text-sm text-[var(--muted-foreground)] max-w-4xl">
+            Dual-package Python <span class="mono text-[var(--code-foreground)]">sdlc_mcp/</span> server (<span class="mono">mcp&gt;=2.3.0</span> + <span class="mono">Apps</span>) paired with a single-file React/TypeScript bundle (<span class="mono">ui://e2e-sdlc/app.html</span>) supporting Side Pane (<span class="mono">aux_pane</span>), Full-Page Sidebar (<span class="mono">global</span>), and Compact Inline Chat Cards while keeping <span class="mono">orchestrator/</span> untouched.
+          </p>
+        </div>
+        <div id="kpi-strip" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full lg:w-auto"></div>
+      </div>
+
+      <!-- Primary 3-Tab Navigation -->
+      <nav aria-label="Architecture Views" class="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]" id="main-tabs"></nav>
+    </header>
+
+    <!-- Active Tab Mount -->
+    <main id="tab-content"></main>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      function escapeHtml(str) {
+        if (str === null || str === undefined) return "";
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function badgeStyle(kind) {
+        if (kind === "NEW" || kind === "PASS") {
+          return "border-color: var(--success); color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent);";
+        }
+        if (kind === "MODIFIED" || kind === "WARN") {
+          return "border-color: var(--warning); color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent);";
+        }
+        if (kind === "ABSENT" || kind === "BLOCK") {
+          return "border-color: var(--error); color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent);";
+        }
+        if (kind === "PRIMARY") {
+          return "border-color: var(--primary); color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent);";
+        }
+        return "border-color: var(--border); color: var(--muted-foreground); background: color-mix(in srgb, var(--muted-foreground) 10%, transparent);";
+      }
+
+      function statusColorVar(status) {
+        if (status === "NEW") return "var(--success)";
+        if (status === "MODIFIED") return "var(--warning)";
+        if (status === "ABSENT") return "var(--error)";
+        return "var(--muted-foreground)";
+      }
+
+      // =========================================================================
+      // DATA: KPI SUMMARY & TABS
+      // =========================================================================
+      const KPIS = [
+        { label: "UI Bundle", value: "< 500 KiB", sub: "ui://e2e-sdlc/app.html" },
+        { label: "MCP Surface", value: "11 Tools", sub: "3 UI · 1 Model · 7 App" },
+        { label: "Snapshot Cap", value: "< 64 KiB", sub: "< 1s cold local + PR pending" },
+        { label: "Council Gates", value: "7 / 7", sub: "5 Constitution PASS" }
+      ];
+
+      const TABS = [
+        { id: "topology", label: "1. System Topology (Before vs. After)" },
+        { id: "sequence", label: "2. Interactive Data & Sequence Flow" },
+        { id: "resilience", label: "3. Resilience, Security & Constitution Gates" }
+      ];
+
+      // =========================================================================
+      // DATA: TAB 1 — SYSTEM TOPOLOGY (BEFORE vs AFTER)
+      // =========================================================================
+      const SWIMLANES = [
+        { id: "clients", label: "CLIENTS & SURFACES", y: 6, h: 76 },
+        { id: "ui", label: "UI BUNDLE (ui://)", y: 88, h: 70 },
+        { id: "server", label: "sdlc_mcp/ SERVER", y: 164, h: 96 },
+        { id: "store", label: "STORE & LOCAL CLI", y: 266, h: 82 },
+        { id: "plugin", label: "GLOBAL PLUGIN SYNC", y: 354, h: 82 },
+        { id: "orchestrator", label: "ORCHESTRATOR (SAFE)", y: 442, h: 72 }
+      ];
+
+      const TOPOLOGY_MODES = {
+        after: {
+          banner: "Proposed (After): Full MCP Apps architecture in decoupled sdlc_mcp/ package, single-file Vite UI bundle served across aux_pane, global, and inline surfaces, atomic cross-process state.json.lock store, non-blocking off-loop PR refresh, and portable uv run global sync.",
+          nodes: [
+            // Lane 1: Clients & Surfaces
+            {
+              id: "surf-aux", lane: "clients", x: 148, y: 14, w: 185, h: 60,
+              title: "Side Pane (aux_pane)", sub: "Cockpit + Launcher + fileView", status: "NEW",
+              files: ["mcp-apps/e2e-sdlc-ui/src/App.tsx", "mcp-apps/e2e-sdlc-ui/src/components/CockpitView.tsx", "mcp-apps/e2e-sdlc-ui/src/components/LauncherView.tsx", "mcp-apps/e2e-sdlc-ui/src/lib/hostBridge.ts"],
+              contracts: ["entrypoint: aux_pane (title: e2e-sdlc)", "app.sendMessage (current + target:new)", "com.google.antigravity/toggle-aux-pane (fileView)", "app.openLink for PR URL"],
+              frs: ["FR-001", "FR-002", "FR-008", "FR-015"],
+              stories: ["US1", "US2", "US4"],
+              notes: "Supports full 13-milestone cockpit, preset CRUD, repo switcher, and clicking Spec-Kit artifacts to open them directly in a side-pane viewer tab."
+            },
+            {
+              id: "surf-global", lane: "clients", x: 348, y: 14, w: 185, h: 60,
+              title: "Full-Page (global)", sub: "Wide layout · Copy fallback", status: "NEW",
+              files: ["mcp-apps/e2e-sdlc-ui/src/App.tsx", "mcp-apps/e2e-sdlc-ui/src/lib/hostBridge.ts"],
+              contracts: ["entrypoint: global (title: e2e-sdlc)", "app.getHostCapabilities() omits message", "toggle-aux-pane handles -32601 / isError:true", "Copy Command primary CTA"],
+              frs: ["FR-001", "FR-002", "FR-009", "FR-015"],
+              stories: ["US1", "US4"],
+              notes: "Capability-gated layout: hides unsupported Run in This Chat / Run in Background controls when caps?.message is falsy and surfaces Copy Command + copyable artifact paths."
+            },
+            {
+              id: "surf-inline", lane: "clients", x: 548, y: 14, w: 185, h: 60,
+              title: "Inline Cards (inline)", sub: "<=450px Launcher & Status", status: "NEW",
+              files: ["mcp-apps/e2e-sdlc-ui/src/components/InlineCards.tsx", "mcp-apps/e2e-sdlc-ui/src/App.tsx"],
+              contracts: ["view_hint: inline-launcher | inline-status", "Target height <= 450px (never > 800px)", "Zero inner vertical scroll trapping", "Action cue to open full Side Pane"],
+              frs: ["FR-001", "FR-002", "FR-020"],
+              stories: ["US4"],
+              notes: "Rendered inline in chat via show_sdlc_launcher(compact=True) or show_sdlc_status(). Shares the single ui://e2e-sdlc/app.html bundle."
+            },
+            {
+              id: "surf-agent", lane: "clients", x: 748, y: 14, w: 196, h: 60,
+              title: "LLM Agent (/e2e-sdlc)", sub: "Entrypoints + report_sdlc_phase", status: "MODIFIED",
+              files: ["skills/e2e-sdlc/SKILL.md", "sdlc_mcp/server.py"],
+              contracts: ["Invokes open_sdlc_cockpit at Phase 0", "Calls report_sdlc_phase (visibility: [model])", "Silent degradation if MCP disabled"],
+              frs: ["FR-016", "FR-019"],
+              stories: ["US3"],
+              notes: "Agent pushes in-memory transitions (Phase 1 Grill-Me, 4 Clarify, 5 --boost/--council, 5.5 waiting_approval, 8 Analyze, 10 Converge) without ever failing when MCP is offline."
+            },
+            // Lane 2: UI Bundle
+            {
+              id: "ui-source", lane: "ui", x: 148, y: 95, w: 376, h: 56,
+              title: "mcp-apps/e2e-sdlc-ui/", sub: "React 19 + TS + @modelcontextprotocol/ext-apps + Vitest", status: "NEW",
+              files: ["mcp-apps/e2e-sdlc-ui/package.json", "mcp-apps/e2e-sdlc-ui/vite.config.ts", "mcp-apps/e2e-sdlc-ui/vitest.config.ts", "mcp-apps/e2e-sdlc-ui/src/types.ts", "mcp-apps/e2e-sdlc-ui/src/hooks/useAdaptivePolling.ts", "mcp-apps/e2e-sdlc-ui/src/lib/command.ts", "mcp-apps/e2e-sdlc-ui/src/components/PresetManager.tsx"],
+              contracts: ["useApp + useHostStyles (@modelcontextprotocol/ext-apps 2.0.4)", "useAdaptivePolling: single inFlightRef lock (3s active / 15s idle)", "lib/command.ts matches 4 golden escaping vectors", "Tests: command.test.ts, CockpitView.test.tsx, LauncherView.test.tsx"],
+              frs: ["FR-004", "FR-005", "FR-006", "FR-007", "FR-018", "FR-020"],
+              stories: ["US1", "US2", "US4"],
+              notes: "Isolated Node/Vite workspace built ahead of time via vite-plugin-singlefile (2.3.4). Node.js is NOT required during Python CI (pytest / python -m build)."
+            },
+            {
+              id: "ui-bundle", lane: "ui", x: 548, y: 95, w: 396, h: 56,
+              title: "sdlc_mcp/assets/app.html", sub: "ui://e2e-sdlc/app.html · <500 KiB · default-src 'none'", status: "NEW",
+              files: ["sdlc_mcp/assets/app.html", "sdlc_mcp/server.py", "tests/test_sdlc_mcp_server.py"],
+              contracts: ["URI: ui://e2e-sdlc/app.html", "MIME: text/html;profile=mcp-app", "Meta: {\"ui\": {\"prefersBorder\": false}}", "Resolution: SDLC_MCP_APP_HTML env override -> packaged assets/app.html"],
+              frs: ["FR-001", "FR-020", "FR-022"],
+              stories: ["US4", "US5"],
+              notes: "Zero external script/style/font CDNs, zero browser WebStorage. Committed inside Hatchling wheel so Python CI verifies CSP, <500 KiB budget, and wheel presence."
+            },
+            // Lane 3: sdlc_mcp/ Server Layer
+            {
+              id: "srv-server", lane: "server", x: 148, y: 172, w: 150, h: 80,
+              title: "server.py", sub: "+ __main__.py, models.py", status: "NEW",
+              files: ["sdlc_mcp/server.py", "sdlc_mcp/__main__.py", "sdlc_mcp/models.py", "tests/test_sdlc_mcp_server.py"],
+              contracts: ["MCPServer + Apps (mcp>=2.3.0) stdio transport", "3 UI tools: open_sdlc_cockpit, show_sdlc_launcher, show_sdlc_status", "1 model tool: report_sdlc_phase | 7 app tools: app_*", "Pydantic v2 CockpitSnapshot (<64 KiB) + uniform {ok, error_code, error_message}"],
+              frs: ["FR-001", "FR-002", "FR-016", "FR-020", "FR-022"],
+              stories: ["US1", "US2", "US3", "US4"],
+              notes: "All entrypoints accept empty {} inputs. App tools return structured domain error envelopes (never MCP isError=True for validation errors). Includes initial_preset_id in CockpitSnapshot."
+            },
+            {
+              id: "srv-service", lane: "server", x: 309, y: 172, w: 150, h: 80,
+              title: "service.py", sub: "SdlcManagerService", status: "NEW",
+              files: ["sdlc_mcp/service.py", "tests/test_sdlc_mcp_server.py"],
+              contracts: ["resolve_default_repo() excludes .gemini/config/plugins/", "Offloads git/gh to anyio.to_thread.run_sync", "app_get_snapshot(refresh_pr=False) returns <1s with pr.state=\"pending\"", "RunStatus derivation: failed | waiting_approval | completed | running"],
+              frs: ["FR-002", "FR-012", "FR-013", "FR-014", "FR-016", "FR-017"],
+              stories: ["US2", "US3"],
+              notes: "Coordinates store, command_builder, inference, and git_gh without blocking the stdio asyncio event loop. Enforces <64 KiB snapshot serialization."
+            },
+            {
+              id: "srv-cmd", lane: "server", x: 470, y: 172, w: 150, h: 80,
+              title: "command_builder.py", sub: "Flags & path safety", status: "NEW",
+              files: ["sdlc_mcp/command_builder.py", "specs/001-e2e-sdlc-mcp-app/contracts/command-vectors.json", "tests/test_sdlc_mcp_command.py"],
+              contracts: ["--no-optionals forces boost=false, council=false", "Emits warning when auto_approve && no_visuals", "Rejects NUL/control chars; relative prompt_file confined via is_relative_to(repo_path)", "4 golden escaping vectors matching frontend command.ts"],
+              frs: ["FR-004", "FR-005", "FR-006"],
+              stories: ["US1"],
+              notes: "Prevents relative '..' host filesystem oracle probing by returning prompt_file_exists=None + warning for paths outside active repo_path."
+            },
+            {
+              id: "srv-infer", lane: "server", x: 631, y: 172, w: 150, h: 80,
+              title: "inference.py", sub: "13-milestone engine", status: "NEW",
+              files: ["sdlc_mcp/inference.py", "tests/test_sdlc_mcp_inference.py"],
+              contracts: ["4-tier feature resolution: feature.json -> feat/* branch -> latest specs/* -> none", "13 milestones: 0..11 + 5.5 (optional gates {4,6,8,10})", "tasks.md parser skips fenced code blocks & guards total==0 -> 0%", "waiting_approval never stale; stale flags only current_phase; feature_dir==\"\" scoped to 0..2"],
+              frs: ["FR-003", "FR-010", "FR-011", "FR-015", "FR-017"],
+              stories: ["US2", "US3"],
+              notes: "Deterministic filesystem signals always stay authoritative for artifacts, tasks_progress, and completed phases so crashed telemetry never masks local progress."
+            },
+            {
+              id: "srv-git", lane: "server", x: 792, y: 172, w: 152, h: 80,
+              title: "git_gh.py", sub: "Cached git/PR probe", status: "NEW",
+              files: ["sdlc_mcp/git_gh.py", "tests/test_sdlc_mcp_git_gh.py"],
+              contracts: ["20s in-memory TTL cache keyed by (repo_path, branch)", "Cold/expired cache returns pr.state=\"pending\" in <1s", "shell=False, stdin=DEVNULL, CREATE_NO_WINDOW, explicit cwd", "Timeouts: 3s git / 6s gh; degrades cleanly to pr.state=\"unavailable\""],
+              frs: ["FR-012", "FR-013"],
+              stories: ["US2"],
+              notes: "Satisfies SC-002 (<1s initial render) even when gh CLI is unauthenticated, offline, or stalled—verified by stalled-gh mock unit tests."
+            },
+            // Lane 4: Persistent Store & Local CLI/FS
+            {
+              id: "store-json", lane: "store", x: 148, y: 274, w: 300, h: 66,
+              title: "store.py + state.json", sub: "RLock + state.json.lock + .bak + ${PLUGIN_DATA}", status: "NEW",
+              files: ["sdlc_mcp/store.py", "sdlc_mcp/models.py", "tests/test_sdlc_mcp_store.py"],
+              contracts: ["Intra-process RLock + cross-process state.json.lock (msvcrt/fcntl)", "Re-reads state.json from disk inside lock before mutating", "state.json.bak + tempfile + fsync + 5x retry os.replace (WinError 5/32)", "Caps: 10 repos, 25 presets (prompt<=1500), 20 runs, 25 launches; literal-${ fallback"],
+              frs: ["FR-007", "FR-014", "FR-016", "FR-017", "FR-021"],
+              stories: ["US1", "US2", "US3", "US5"],
+              notes: "Prevents cross-process lost updates between IDE, CLI, and chat stdio instances. Falls back to ~/.config/swarm-dev-core/e2e-sdlc/state.json when --data-dir is literal ${PLUGIN_DATA}."
+            },
+            {
+              id: "repo-fs", lane: "store", x: 462, y: 274, w: 235, h: 66,
+              title: "Target Repo Filesystem", sub: ".specify/ · specs/<NNN>/ · tasks.md", status: "EXISTING",
+              files: [".specify/memory/constitution.md", ".specify/feature.json", "specs/<NNN-short-name>/spec.md", "specs/<NNN-short-name>/plan.md", "specs/<NNN-short-name>/tasks.md"],
+              contracts: ["Read-only inspection by inference.py & command_builder.py", "ArtifactRef metadata only (no raw markdown/HTML bodies embedded)", "Missing .specify/ disables chat dispatch & surfaces init_command"],
+              frs: ["FR-003", "FR-011", "FR-015"],
+              stories: ["US1", "US2"],
+              notes: "Never mutated directly by sdlc_mcp (non-goal: no in-app file editing or automatic specify init). Up to 30 specs/* directories listed."
+            },
+            {
+              id: "cli-git-gh", lane: "store", x: 711, y: 274, w: 233, h: 66,
+              title: "Local git & gh CLIs", sub: "git status/branch · gh pr view/checks", status: "EXISTING",
+              files: ["sdlc_mcp/git_gh.py"],
+              contracts: ["git status --porcelain=v2 --branch (3s timeout)", "gh pr view --json ... & gh pr checks (6s timeout)", "Graceful fallback when gh absent, offline, or unauthenticated"],
+              frs: ["FR-012", "FR-013"],
+              stories: ["US2"],
+              notes: "Invoked strictly off the async event loop with zero shell interpolation."
+            },
+            // Lane 5: Global Plugin Sync
+            {
+              id: "sync-skill", lane: "plugin", x: 148, y: 362, w: 188, h: 66,
+              title: "skills/e2e-sdlc/SKILL.md", sub: "Optional silent hooks", status: "MODIFIED",
+              files: ["skills/e2e-sdlc/SKILL.md", "tests/test_e2e_sdlc_skill.py"],
+              contracts: ["Optional open_sdlc_cockpit call at Phase 0", "Optional report_sdlc_phase at phase transitions & Phase 5.5 pause", "Strict silent degradation when MCP disabled/unreachable"],
+              frs: ["FR-016", "FR-019"],
+              stories: ["US3"],
+              notes: "Remains exclusively in skills/ (Constitution Principle I) and preserves all existing strictly bounded pause points."
+            },
+            {
+              id: "sync-ps1", lane: "plugin", x: 346, y: 362, w: 210, h: 66,
+              title: "scripts/link-global-skills.ps1", sub: "Mirrors skills/ + sdlc_mcp/", status: "MODIFIED",
+              files: ["scripts/link-global-skills.ps1", "tests/test_link_global_skills_mcp.py"],
+              contracts: ["Preserves -PluginSkillsDir backwards-compatibly", "robocopy /MIR /XD __pycache__ for skills/ and sdlc_mcp/", "Preserves $PluginRoot/config/*.json (architect-council-review.json, developer.json)", "Invokes python -m sdlc_mcp.plugin_sync"],
+              frs: ["FR-021"],
+              stories: ["US5"],
+              notes: "Uses real directories (no NTFS junctions) so Antigravity discovers mirrored skills and bundled sdlc_mcp/ reliably."
+            },
+            {
+              id: "sync-py", lane: "plugin", x: 566, y: 362, w: 188, h: 66,
+              title: "sdlc_mcp/plugin_sync.py", sub: "Non-destructive JSON merge", status: "NEW",
+              files: ["sdlc_mcp/plugin_sync.py", "tests/test_link_global_skills_mcp.py"],
+              contracts: ["Reads existing mcp_config.json & preserves all sibling mcpServers", "Writes ONLY mcpServers[\"e2e_sdlc\"]", "Zero hardcoded user paths (uses ${PLUGIN_ROOT} & ${PLUGIN_DATA})", "Tested unconditionally on Linux & Windows CI"],
+              frs: ["FR-021"],
+              stories: ["US5"],
+              notes: "Decouples JSON config merge logic from Windows PowerShell so ubuntu-latest CI verifies portability and merge safety directly."
+            },
+            {
+              id: "sync-plugin", lane: "plugin", x: 764, y: 362, w: 180, h: 66,
+              title: "swarm-dev-core Plugin", sub: "mcp_config (uv) + config/", status: "MODIFIED",
+              files: ["$HOME/.gemini/config/plugins/swarm-dev-core/mcp_config.json", "$HOME/.gemini/config/plugins/swarm-dev-core/sdlc_mcp/", "$HOME/.gemini/config/plugins/swarm-dev-core/config/architect-council-review.json"],
+              contracts: ["command: \"uv\"", "args: [\"run\", \"--no-project\", \"--with\", \"mcp>=2.3.0\", \"--with\", \"pydantic>=2.6.0\", \"python\", \"-m\", \"sdlc_mcp\", \"--data-dir\", \"${PLUGIN_DATA}\"]", "env: {\"PYTHONPATH\": \"${PLUGIN_ROOT}\"}"],
+              frs: ["FR-021"],
+              stories: ["US5"],
+              notes: "Portable across repositories and machines without requiring editable pip installs inside unrelated project virtual environments."
+            },
+            // Lane 6: orchestrator/ Unchanged
+            {
+              id: "orch-core", lane: "orchestrator", x: 148, y: 450, w: 390, h: 56,
+              title: "orchestrator/ & state.db", sub: "Existing graph-orchestrator daemon & SQLite untouched", status: "EXISTING",
+              files: ["orchestrator/cli.py", "orchestrator/db.py", "orchestrator/poller.py", "state.db", "tests/test_db.py", "tests/test_cli.py"],
+              contracts: ["Zero runtime coupling or shared SQLite tables with sdlc_mcp/", "All existing orchestrator tests run without requiring [mcp] extra"],
+              frs: ["FR-020"],
+              stories: ["US5"],
+              notes: "Strict package boundary guarantees zero regression risk to existing autonomous graph-orchestrator loops and tests."
+            },
+            {
+              id: "orch-pkg", lane: "orchestrator", x: 554, y: 450, w: 390, h: 56,
+              title: "pyproject.toml Packaging", sub: "[mcp] extra + sdlc_mcp wheel + sdist excludes", status: "MODIFIED",
+              files: ["pyproject.toml", ".github/workflows/ci.yml", "tests/test_sdlc_mcp_server.py"],
+              contracts: ["packages = [\"orchestrator\", \"sdlc_mcp\"]", "[project.optional-dependencies] mcp = [\"mcp>=2.3.0\"] (included in dev)", "Wheel includes sdlc_mcp/assets/app.html; sdist excludes mcp-apps/**/node_modules & dist", "Entrypoint script: e2e-sdlc-mcp = \"sdlc_mcp.server:main\""],
+              frs: ["FR-020", "FR-021"],
+              stories: ["US5"],
+              notes: "Preserves 100% Node-free Python 3.11 & 3.12 CI parity (pytest -v --tb=short and python -m build)."
+            }
+          ],
+          edges: [
+            { x1: 240, y1: 74, x2: 650, y2: 95 },
+            { x1: 440, y1: 74, x2: 710, y2: 95 },
+            { x1: 640, y1: 74, x2: 760, y2: 95 },
+            { x1: 846, y1: 74, x2: 223, y2: 172 },
+            { x1: 746, y1: 151, x2: 223, y2: 172 },
+            { x1: 298, y1: 212, x2: 309, y2: 212 },
+            { x1: 459, y1: 212, x2: 470, y2: 212 },
+            { x1: 384, y1: 252, x2: 706, y2: 172 },
+            { x1: 384, y1: 252, x2: 868, y2: 172 },
+            { x1: 384, y1: 252, x2: 298, y2: 274 },
+            { x1: 706, y1: 252, x2: 580, y2: 274 },
+            { x1: 868, y1: 252, x2: 828, y2: 274 },
+            { x1: 336, y1: 395, x2: 346, y2: 395 },
+            { x1: 556, y1: 395, x2: 566, y2: 395 },
+            { x1: 754, y1: 395, x2: 764, y2: 395 }
+          ]
+        },
+        before: {
+          banner: "Current (Before): /e2e-sdlc runs purely as chat markdown skill instructions without any MCP App UI, without persisted launcher presets, without live phase telemetry, and without mcp_config.json registration in swarm-dev-core.",
+          nodes: [
+            {
+              id: "before-chat", lane: "clients", x: 148, y: 14, w: 385, h: 60,
+              title: "IDE Chat / CLI Session", sub: "Manual /e2e-sdlc flags typed in prompt", status: "EXISTING",
+              files: ["skills/e2e-sdlc/SKILL.md"],
+              contracts: ["Developer manually composes --full / --no-optionals / --swarm / --council / --boost", "No flag-conflict guard before multi-agent run begins", "Manual inspection of .specify/ & specs/ files"],
+              frs: ["FR-004", "FR-005"],
+              stories: ["US1", "US2"],
+              notes: "Users must memorize flag rules and check terminal git / gh pr checks manually."
+            },
+            {
+              id: "before-surfaces", lane: "clients", x: 548, y: 14, w: 396, h: 60,
+              title: "MCP App UI Surfaces", sub: "No aux_pane, global sidebar, or inline cards", status: "ABSENT",
+              files: ["(not yet created)"],
+              contracts: ["Zero MCP App UI registrations", "No interactive cockpit stepper or clickable artifact tab opener"],
+              frs: ["FR-001", "FR-002"],
+              stories: ["US4"],
+              notes: "Replaced in Proposed (After) by unified ui://e2e-sdlc/app.html adapting across all 3 Antigravity surfaces."
+            },
+            {
+              id: "before-ui", lane: "ui", x: 148, y: 95, w: 796, h: 56,
+              title: "No UI Bundle (mcp-apps/ absent)", sub: "No ui://e2e-sdlc/app.html resource", status: "ABSENT",
+              files: ["(planned: mcp-apps/e2e-sdlc-ui/)", "(planned: sdlc_mcp/assets/app.html)"],
+              contracts: ["No React/ext-apps singlefile bundle exists yet"],
+              frs: ["FR-020", "FR-022"],
+              stories: ["US4", "US5"],
+              notes: "Only static Phase 5.5 HTML artifacts exist per feature under specs/<NNN>/visuals/."
+            },
+            {
+              id: "before-srv", lane: "server", x: 148, y: 172, w: 796, h: 80,
+              title: "No sdlc_mcp/ Server Package", sub: "No CockpitSnapshot, inference engine, or telemetry RPC", status: "ABSENT",
+              files: ["(planned: sdlc_mcp/*.py)"],
+              contracts: ["No MCPServer/Apps backend", "No report_sdlc_phase telemetry tool", "No cached git/gh PR summary"],
+              frs: ["FR-010", "FR-011", "FR-012", "FR-013", "FR-016"],
+              stories: ["US2", "US3"],
+              notes: "In-memory phases (Grill-Me, Clarify, Analyze, Converge, Council, Boost) have zero live visibility outside raw chat scrollback."
+            },
+            {
+              id: "before-store", lane: "store", x: 148, y: 274, w: 300, h: 66,
+              title: "No Persistent App Store", sub: "No saved flag presets or TelemetryRun", status: "ABSENT",
+              files: ["(planned: ${PLUGIN_DATA}/state.json)"],
+              contracts: ["No cross-process state.json or preset persistence"],
+              frs: ["FR-007", "FR-014"],
+              stories: ["US1", "US2"],
+              notes: "Repeated prompt templates and flag presets must be retyped or copied manually between sessions."
+            },
+            {
+              id: "repo-fs", lane: "store", x: 462, y: 274, w: 235, h: 66,
+              title: "Target Repo Filesystem", sub: ".specify/ · specs/<NNN>/ · tasks.md", status: "EXISTING",
+              files: [".specify/memory/constitution.md", ".specify/feature.json", "specs/<NNN-short-name>/spec.md", "specs/<NNN-short-name>/tasks.md"],
+              contracts: ["Inspected manually by agent/developer via read_file"],
+              frs: ["FR-003", "FR-011"],
+              stories: ["US2"],
+              notes: "Same Spec-Kit directory layout leveraged later by sdlc_mcp/inference.py."
+            },
+            {
+              id: "cli-git-gh", lane: "store", x: 711, y: 274, w: 233, h: 66,
+              title: "Local git & gh CLIs", sub: "Manual terminal commands", status: "EXISTING",
+              files: ["(external OS binaries)"],
+              contracts: ["Developer runs git status / gh pr checks manually in shell"],
+              frs: ["FR-012", "FR-013"],
+              stories: ["US2"],
+              notes: "Wrapped safely in Proposed (After) with timeouts, CREATE_NO_WINDOW, and 20s PR TTL cache."
+            },
+            {
+              id: "before-skill", lane: "plugin", x: 148, y: 362, w: 250, h: 66,
+              title: "skills/e2e-sdlc/SKILL.md", sub: "Prompt instructions only (no telemetry)", status: "EXISTING",
+              files: ["skills/e2e-sdlc/SKILL.md"],
+              contracts: ["Defines --full, --no-optionals, --swarm, --council, --boost, --auto-approve, --no-visuals, --watch-ci, --prompt"],
+              frs: ["FR-019"],
+              stories: ["US3"],
+              notes: "Currently contains zero open_sdlc_cockpit / report_sdlc_phase optional MCP hooks."
+            },
+            {
+              id: "before-ps1", lane: "plugin", x: 412, y: 362, w: 260, h: 66,
+              title: "scripts/link-global-skills.ps1", sub: "Mirrors skills/ + seeds config/*.json", status: "EXISTING",
+              files: ["scripts/link-global-skills.ps1"],
+              contracts: ["robocopy /MIR of 7 skills into $PluginSkillsDir", "Seeds config/architect-council-review.json only if absent"],
+              frs: ["FR-021"],
+              stories: ["US5"],
+              notes: "Does not yet mirror sdlc_mcp/ or invoke plugin_sync.py to register mcp_config.json."
+            },
+            {
+              id: "before-plugin", lane: "plugin", x: 686, y: 362, w: 258, h: 66,
+              title: "swarm-dev-core Plugin", sub: "skills/ + config/ (no mcp_config.json)", status: "EXISTING",
+              files: ["$HOME/.gemini/config/plugins/swarm-dev-core/skills/", "$HOME/.gemini/config/plugins/swarm-dev-core/config/architect-council-review.json"],
+              contracts: ["Skill-only global plugin today; no MCP server configured"],
+              frs: ["FR-021"],
+              stories: ["US5"],
+              notes: "Extended non-destructively in Proposed (After) to expose e2e_sdlc MCP App server globally."
+            },
+            {
+              id: "orch-core", lane: "orchestrator", x: 148, y: 450, w: 390, h: 56,
+              title: "orchestrator/ & state.db", sub: "Existing graph-orchestrator daemon & SQLite", status: "EXISTING",
+              files: ["orchestrator/cli.py", "orchestrator/db.py", "state.db", "tests/test_db.py"],
+              contracts: ["Autonomous GitHub issue -> PR daemon", "Remains completely decoupled in Proposed (After)"],
+              frs: ["FR-020"],
+              stories: ["US5"],
+              notes: "Untouched baseline."
+            },
+            {
+              id: "before-pkg", lane: "orchestrator", x: 554, y: 450, w: 390, h: 56,
+              title: "pyproject.toml (Current)", sub: "Single orchestrator package only", status: "EXISTING",
+              files: ["pyproject.toml", ".github/workflows/ci.yml"],
+              contracts: ["Exposes orchestrator package + pytest CI on Python 3.11/3.12"],
+              frs: ["FR-020"],
+              stories: ["US5"],
+              notes: "Updated in Proposed (After) to add optional [mcp] extra and Hatchling asset packaging."
+            }
+          ],
+          edges: [
+            { x1: 340, y1: 74, x2: 273, y2: 362 },
+            { x1: 398, y1: 395, x2: 412, y2: 395 },
+            { x1: 672, y1: 395, x2: 686, y2: 395 },
+            { x1: 580, y1: 274, x2: 340, y2: 74 },
+            { x1: 828, y1: 274, x2: 340, y2: 74 }
+          ]
+        }
+      };
+
+      // =========================================================================
+      // DATA: TAB 2 — INTERACTIVE DATA & SEQUENCE FLOW (4 SCENARIOS)
+      // =========================================================================
+      const FLOW_SCENARIOS = [
+        {
+          id: "launch",
+          label: "(a) Visual Launch & Capability-Gated Dispatch",
+          summary: "Entrypoint launch with empty {} arguments, resource resolution, host capability probing across aux_pane / global / inline surfaces, flag conflict enforcement, and golden-vector command dispatch.",
+          actors: [
+            { id: "host", label: "Antigravity Host", sub: "aux_pane | global | inline" },
+            { id: "ui", label: "app.html UI", sub: "App.tsx + hostBridge.ts" },
+            { id: "server", label: "sdlc_mcp/server.py", sub: "MCPServer + Apps" },
+            { id: "cmd", label: "command_builder.py", sub: "Normalize & Path Guard" },
+            { id: "store", label: "store.py", sub: "${PLUGIN_DATA}/state.json" }
+          ],
+          steps: [
+            {
+              title: "1. Empty {} Entrypoint Invocation",
+              from: "host", to: "server",
+              transport: "MCP CallTool: open_sdlc_cockpit({}) / show_sdlc_launcher({}) / show_sdlc_status({})",
+              payload: '{\n  "name": "open_sdlc_cockpit",\n  "arguments": {},\n  "_meta": {\n    "ui": { "resourceUri": "ui://e2e-sdlc/app.html" },\n    "com.google.antigravity/ui": {\n      "entrypoints": [\n        { "type": "aux_pane", "title": "e2e-sdlc" },\n        { "type": "global", "title": "e2e-sdlc" }\n      ]\n    }\n  }\n}',
+              validation: "All entrypoint params optional. resolve_default_repo() reads active_repo or auto-detects cwd ONLY if .specify/ or .git/ exists AND cwd is NOT under .gemini/config/plugins/.",
+              effect: "Returns CockpitSnapshot (< 64 KiB) with view_hint=\"cockpit\" (or inline-launcher / inline-status) and initial_preset_id in < 1s.",
+              frs: ["FR-001", "FR-002", "US4"]
+            },
+            {
+              title: "2. Resource Resolution & CSP Delivery",
+              from: "server", to: "ui",
+              transport: "MCP ReadResource: ui://e2e-sdlc/app.html (text/html;profile=mcp-app)",
+              payload: '// Resolution order in server.py:\n1. os.environ.get("SDLC_MCP_APP_HTML") -> if set & readable file\n2. Path(__file__).resolve().parent / "assets" / "app.html"\n\n// Meta & CSP:\n{"ui": {"prefersBorder": false}} // default-src \'none\', < 500 KiB',
+              validation: "Zero external script/style/font CDNs, zero browser WebStorage. Single self-contained Vite singlefile bundle serves all 3 surfaces.",
+              effect: "Iframe boots React 19 + @modelcontextprotocol/ext-apps (useApp + useHostStyles) and subscribes to host light/dark theme tokens.",
+              frs: ["FR-020", "FR-022", "US4", "US5"]
+            },
+            {
+              title: "3. Capability Probe & Surface Gating",
+              from: "ui", to: "host",
+              transport: "app.getHostCapabilities() + view_hint surface check",
+              payload: 'const caps = app.getHostCapabilities();\nconst canSendChat = Boolean(caps?.message) && snapshot.spec_kit.initialized;\nconst canOpenLinks = Boolean(caps?.openLinks);\n\n// Surface modes:\n// aux_pane: full Cockpit + Launcher + toggle-aux-pane\n// global:   wide layout; caps.message absent -> Copy Command fallback\n// inline:   InlineCards.tsx <= 450px height + Open Side Pane cue',
+              validation: "Missing .specify/ disables Run in This Chat & Run in Background while keeping Copy Command + copyable specify init command enabled. Run in Background (_meta target=\"new\") is gated independently and disables cleanly if host rejects.",
+              effect: "Artifact click invokes com.google.antigravity/toggle-aux-pane (tabType: \"fileView\"); -32601 or {isError: true} (e.g. global) shows copyable path toast instead of crashing.",
+              frs: ["FR-003", "FR-008", "FR-009", "FR-015", "US1", "US4"]
+            },
+            {
+              title: "4. Flag Conflict & Prompt Path Guard",
+              from: "ui", to: "cmd",
+              transport: "app_build_command({ config, repo_path }) (visibility: [\"app\"])",
+              payload: '// Input with conflict + escaping:\n{\n  "mode": "no_optionals",\n  "swarm": true, "council": true, "boost": true, "auto_approve": true,\n  "prompt_mode": "inline",\n  "prompt_text": "Add \\"MCP\\"\\nUse `uv` & C:\\\\repo"\n}\n// Output:\n"/e2e-sdlc --no-optionals --swarm --auto-approve --prompt \\"Add \\\\\\"MCP\\\\\\" Use \\\\`uv\\\\` & C:\\\\\\\\repo\\""',
+              validation: "--no-optionals clears boost & council; --auto-approve + --no-visuals adds redundancy warning; prompt_file rejects NUL/control bytes and checks is_relative_to(canonical_repo_path) (external paths return prompt_file_exists=None + warning).",
+              effect: "Backend command_builder.py and frontend lib/command.ts produce byte-identical strings across all 4 golden escaping vectors.",
+              frs: ["FR-004", "FR-005", "FR-006", "US1"]
+            },
+            {
+              title: "5. Eager Preset & Launch Persistence",
+              from: "server", to: "store",
+              transport: "app_save_preset / app_record_launch -> JsonStateStore",
+              payload: '// Uniform envelope (never MCP isError=True for validation):\n{ "ok": false, "error_code": "preset_name_conflict", "error_message": "..." }\n// Or on valid launch:\napp_record_launch({ repo_path, command, target: "current" | "new_background" | "copied" })',
+              validation: "Preset cap = 25 (26th -> max_presets_reached); empty name -> preset_name_empty; case-insensitive rename onto another ID -> preset_name_conflict. Snapshot launch preview capped at 400 chars.",
+              effect: "Persisted eagerly under state.json.lock (survives sudden iframe teardown without needing ui/resource-teardown).",
+              frs: ["FR-007", "FR-008", "US1"]
+            }
+          ]
+        },
+        {
+          id: "cold-pr",
+          label: "(b) Non-Blocking Cold-Start PR",
+          summary: "Guarantees SC-002 (< 1s initial render) on cold or expired PR cache by returning pr.state=\"pending\" immediately and running gh off the event loop via anyio.to_thread.run_sync.",
+          actors: [
+            { id: "ui", label: "app.html UI", sub: "useAdaptivePolling.ts" },
+            { id: "server", label: "server.py", sub: "cockpit / app_get_snapshot" },
+            { id: "service", label: "service.py", sub: "SdlcManagerService" },
+            { id: "gitgh", label: "git_gh.py", sub: "20s TTL Cache + anyio" },
+            { id: "cli", label: "OS git / gh CLI", sub: "3s git / 6s gh timeouts" }
+          ],
+          steps: [
+            {
+              title: "1. Cold Entrypoint or Refresh-False Snapshot",
+              from: "ui", to: "server",
+              transport: "open_sdlc_cockpit({}) OR app_get_snapshot(refresh_pr=False)",
+              payload: '{\n  "repo_path": null,\n  "feature_dir": null,\n  "view_hint": "cockpit",\n  "refresh_pr": false\n}',
+              validation: "Council Amendment #2 strictly forbids synchronous gh calls during entrypoints or refresh_pr=False.",
+              effect: "Forwards directly to SdlcManagerService for immediate local filesystem + git evaluation.",
+              frs: ["FR-002", "FR-013", "SC-002", "US2"]
+            },
+            {
+              title: "2. Fast Local Git + 20s TTL Cache Check (< 1s)",
+              from: "service", to: "gitgh",
+              transport: "Off-loop local git (3s) + cache lookup by (canonical_repo, branch)",
+              payload: '// Cold or expired cache (> 20s TTL) returns immediately:\n"pr": {\n  "state": "pending",\n  "ci_rollup": "pending",\n  "cached_at": null,\n  "status_reason": "Refreshing PR status..."\n}',
+              validation: "Stalled gh CLI cannot delay initial snapshot return past < 1s (asserted by stalled-gh mock test in test_sdlc_mcp_git_gh.py).",
+              effect: "All 13 milestones, tasks_progress, artifacts, and git branch/dirty counts render immediately in the Cockpit.",
+              frs: ["FR-011", "FR-012", "FR-013", "US2"]
+            },
+            {
+              title: "3. Single-Flight UI Follow-Up Poll",
+              from: "ui", to: "server",
+              transport: "useAdaptivePolling: app_get_snapshot(refresh_pr=True)",
+              payload: 'if (inFlightRef.current) return; // <= 1 concurrent call (<= 4 host cap)\nif (snapshot.pr.state === "pending") {\n  inFlightRef.current = true;\n  await app.callServerTool({ name: "app_get_snapshot", arguments: { refresh_pr: true } });\n}',
+              validation: "Enforces single-flight inFlightRef lock across cold-start PR hydration, 3s active run polling, and 15s idle polling (paused when document.visibilityState !== \"visible\").",
+              effect: "Triggers off-critical-path PR refresh without blocking initial render or starving MCP stdio channel.",
+              frs: ["FR-013", "FR-018", "US2"]
+            },
+            {
+              title: "4. Off-Event-Loop Subprocess Execution",
+              from: "service", to: "cli",
+              transport: "await anyio.to_thread.run_sync(git_gh.refresh_pr, repo, branch)",
+              payload: 'subprocess.run(\n  ["gh", "pr", "view", branch, "--json", "..."],\n  cwd=repo_path, shell=False,\n  stdin=subprocess.DEVNULL,\n  capture_output=True, text=True, timeout=6.0,\n  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)\n)',
+              validation: "Zero shell=True, explicit cwd, stdin=DEVNULL, Windows CREATE_NO_WINDOW, 6s timeout for gh pr view / gh pr checks.",
+              effect: "Async stdio event loop remains 100% responsive for concurrent tool calls (e.g., app_save_preset, report_sdlc_phase) while gh executes.",
+              frs: ["FR-013", "US2"]
+            },
+            {
+              title: "5. 20s Cache Hydration or Graceful Degradation",
+              from: "gitgh", to: "ui",
+              transport: "Cached PrSummary -> CockpitSnapshot (< 64 KiB)",
+              payload: '// Success: state="open"|"merged"|"closed"|"none", ci_rollup="passing"|"pending"|"failing"\n// Missing/unauth/timeout gh -> graceful degradation:\n"pr": { "state": "unavailable", "ci_rollup": "unavailable", "status_reason": "gh CLI not authenticated" }',
+              validation: "Subsequent calls within 20s reuse cached PrSummary cleanly without spawning gh.",
+              effect: "Local phase tracking, artifact navigation, and launcher remain 100% operational even when offline or unauthenticated (SC-006).",
+              frs: ["FR-013", "SC-006", "US2"]
+            }
+          ]
+        },
+        {
+          id: "telemetry",
+          label: "(c) Locked Telemetry & Hybrid Inference",
+          summary: "Prevents cross-process lost updates via state.json.lock (msvcrt/fcntl) + disk re-read, enforces waiting_approval non-stale immunity, and isolates feature_dir==\"\" telemetry to Phases 0..2.",
+          actors: [
+            { id: "agent", label: "Process A: Agent", sub: "report_sdlc_phase" },
+            { id: "ui", label: "Process B: UI App", sub: "app_save_preset / poll" },
+            { id: "store", label: "store.py + Lock", sub: "RLock + state.json.lock" },
+            { id: "disk", label: "state.json + .bak", sub: "Atomic fsync + replace" },
+            { id: "infer", label: "inference.py", sub: "13-Phase Hybrid Merge" }
+          ],
+          steps: [
+            {
+              title: "1. Concurrent Multi-Process Mutations",
+              from: "agent", to: "store",
+              transport: "Process A (report_sdlc_phase) vs Process B (app_save_preset)",
+              payload: '// Process A (IDE chat stdio server):\nreport_sdlc_phase({ repo_path, feature_dir: "", phase: "1", status: "in_progress", note: "Grill-Me interview" })\n\n// Process B (Sidebar stdio server simultaneously):\napp_save_preset({ name: "Full Quality Gate", config: { ... } })',
+              validation: "Antigravity spawns separate stdio sdlc_mcp processes per window/chat; in-process threading.RLock alone cannot serialize across processes.",
+              effect: "Both processes contend cleanly on the same ${PLUGIN_DATA}/state.json store without silent lost updates.",
+              frs: ["FR-007", "FR-016", "US1", "US3"]
+            },
+            {
+              title: "2. Cross-Process Lock + Disk Re-Read",
+              from: "store", to: "disk",
+              transport: "threading.RLock + sidecar state.json.lock (msvcrt / fcntl)",
+              payload: 'with self._thread_lock:\n  with _cross_process_lock(self.lock_path, timeout=5.0):\n    # Windows: msvcrt.locking(..., LK_NBLCK/LK_LOCK)\n    # POSIX:   fcntl.flock(..., LOCK_EX)\n    state = self._read_from_disk_unlocked()  # Mandatory fresh re-read\n    mutator(state)',
+              validation: "Verified by a two-process concurrency test in tests/test_sdlc_mcp_store.py proving zero dropped presets or telemetry updates.",
+              effect: "Process B sees Process A's committed TelemetryRun in its re-read before appending the new LauncherPreset.",
+              frs: ["FR-007", "FR-016", "US3", "US5"]
+            },
+            {
+              title: "3. Backup, Fsync & Retry Replace",
+              from: "store", to: "disk",
+              transport: "state.json.bak -> temp file -> fsync -> 5x retry os.replace",
+              payload: '1. Copy valid state.json -> state.json.bak\n2. Write JSON into tempfile.NamedTemporaryFile(dir=parent)\n3. flush() + os.fsync(fd)\n4. os.replace(tmp, state_path) // up to 5 backoffs on WinError 5/32\n// On startup JSON corruption -> auto-recover from state.json.bak',
+              validation: "Enforces bounds: recent_repos <= 10, presets <= 25 (prompt_text <= 1500), runs <= 20, recent_launches <= 25 (command <= 400).",
+              effect: "Crash-safe persistence on Windows & POSIX even under AV/indexer transient file locks.",
+              frs: ["FR-007", "FR-014", "FR-016"]
+            },
+            {
+              title: "4. Feature Scoping & Deterministic Baseline",
+              from: "disk", to: "infer",
+              transport: "infer_phases(repo_path, active_feature_dir, telemetry_runs, flags)",
+              payload: '// 4-tier active_feature_dir resolution:\n1. .specify/feature.json -> 2. feat/<NNN-*> branch -> 3. latest specs/* -> 4. none\n\n// Telemetry run matching:\nif run.feature_dir != "": match ONLY run.feature_dir == active_feature_dir\nif run.feature_dir == "": match ONLY while (not stale) AND overlay ONLY Phases {"0","1","2"}',
+              validation: "Prevents pre-spec Phase 0..2 runs from bleeding into Phases 3..11 of another feature. tasks.md parser skips fenced code blocks & guards total == 0 -> 0%.",
+              effect: "Derives exact baseline status across all 13 milestones (0..11 + 5.5) with US2 AC1 fixture verified deterministically.",
+              frs: ["FR-010", "FR-011", "FR-017", "US2"]
+            },
+            {
+              title: "5. waiting_approval Exemption & Stale Non-Masking",
+              from: "infer", to: "ui",
+              transport: "Merged PhaseSnapshot[13] + TelemetrySummary",
+              payload: 'stale = (run.status == "running") and ((now_utc - run.heartbeat_at) > 1800)\n// 1. waiting_approval (Phase 5.5) is NEVER marked stale (shows age hint; dismissible;\n//    superseded automatically once Phase 6/7 artifacts exist on disk)\n// 2. If stale == True: ONLY run.current_phase shows "stale" (unless FS already completed)\n//    All other phases fall back purely to deterministic filesystem inference.',
+              validation: "Covered by 31-minute waiting_approval test, stale-non-masking test, and feature_dir==\"\" isolation test in test_sdlc_mcp_inference.py.",
+              effect: "Cockpit never hides completed local artifacts behind crashed telemetry and never mislabels human Phase 5.5 pauses as Stale.",
+              frs: ["FR-010", "FR-017", "US2", "US3"]
+            }
+          ]
+        },
+        {
+          id: "plugin-sync",
+          label: "(d) Portable Plugin Sync",
+          summary: "Synchronizes skills/ and sdlc_mcp/ into swarm-dev-core using real directories, merges mcpServers[\"e2e_sdlc\"] non-destructively via cross-platform plugin_sync.py, and falls back cleanly on literal ${PLUGIN_DATA}.",
+          actors: [
+            { id: "ps1", label: "link-global-skills.ps1", sub: "Windows Sync Entry" },
+            { id: "pysync", label: "sdlc_mcp/plugin_sync.py", sub: "Cross-Platform Merge" },
+            { id: "plugin", label: "swarm-dev-core/", sub: "$PluginRoot Directory" },
+            { id: "uv", label: "uv run Launcher", sub: "Antigravity MCP Host" },
+            { id: "store", label: "sdlc_mcp/store.py", sub: "Runtime --data-dir" }
+          ],
+          steps: [
+            {
+              title: "1. Backwards-Compatible Script Invocation",
+              from: "ps1", to: "plugin",
+              transport: "powershell -File scripts/link-global-skills.ps1 [-PluginSkillsDir ...]",
+              payload: 'param([string]$PluginSkillsDir = (Join-Path $HOME ".gemini\\config\\plugins\\swarm-dev-core\\skills"))\n$PluginRoot = Split-Path $PluginSkillsDir -Parent\n// Preserves -PluginSkillsDir contract and existing $PluginRoot\\config\\*.json',
+              validation: "Removes legacy NTFS directory junctions before mirroring because Antigravity ignores reparse points during discovery.",
+              effect: "Ensures existing operator configs (architect-council-review.json, developer.json) are never overwritten.",
+              frs: ["FR-021", "US5"]
+            },
+            {
+              title: "2. Real-Directory Mirror of skills/ & sdlc_mcp/",
+              from: "ps1", to: "plugin",
+              transport: "robocopy /MIR /XD __pycache__ (skills + sdlc_mcp)",
+              payload: '1. Mirror 7 shared skills -> $PluginSkillsDir/<name> (incl. e2e-sdlc/SKILL.md)\n2. Mirror sdlc_mcp/ (incl. pre-built assets/app.html) -> $PluginRoot\\sdlc_mcp\\\n3. Preserve $PluginRoot\\config\\*.json untouched',
+              validation: "Pre-built sdlc_mcp/assets/app.html (< 500 KiB) travels directly with sdlc_mcp/—zero Node toolchain required on target machines.",
+              effect: "Plugin directory is self-contained and ready for global discovery across any workspace.",
+              frs: ["FR-020", "FR-021", "US5"]
+            },
+            {
+              title: "3. Non-Destructive mcp_config.json Merge",
+              from: "ps1", to: "pysync",
+              transport: "python -m sdlc_mcp.plugin_sync --mcp-config \"$PluginRoot\\mcp_config.json\"",
+              payload: '{\n  "mcpServers": {\n    "existing_sibling_mcp": { "...": "PRESERVED UNTOUCHED" },\n    "e2e_sdlc": {\n      "command": "uv",\n      "args": ["run", "--no-project", "--with", "mcp>=2.3.0", "--with", "pydantic>=2.6.0", "python", "-m", "sdlc_mcp", "--data-dir", "${PLUGIN_DATA}"],\n      "env": { "PYTHONPATH": "${PLUGIN_ROOT}" }\n    }\n  }\n}',
+              validation: "Reads existing mcp_config.json if present, preserves all sibling mcpServers, and writes zero machine-specific paths (Constitution Principle II). Tested on both Linux & Windows CI.",
+              effect: "Single-source Python merge logic is 100% verifiable on ubuntu-latest without requiring PowerShell/robocopy.",
+              frs: ["FR-021", "US5"]
+            },
+            {
+              title: "4. Portable uv Launcher Execution",
+              from: "uv", to: "plugin",
+              transport: "uv run --no-project ... python -m sdlc_mcp --data-dir ${PLUGIN_DATA}",
+              payload: 'PYTHONPATH=${PLUGIN_ROOT}\nuv run --no-project --with mcp>=2.3.0 --with pydantic>=2.6.0 \\\n  python -m sdlc_mcp --data-dir "${PLUGIN_DATA}"',
+              validation: "--no-project prevents uv from adopting an unrelated repository's .venv; PYTHONPATH=${PLUGIN_ROOT} resolves the mirrored sdlc_mcp/ package cleanly.",
+              effect: "Starts MCPServer + Apps reliably regardless of which workspace directory the user opens in Antigravity.",
+              frs: ["FR-021", "US5"]
+            },
+            {
+              title: "5. Unsubstituted Literal-${ Fallback",
+              from: "uv", to: "store",
+              transport: "sdlc_mcp/__main__.py -> JsonStateStore.resolve_data_dir()",
+              payload: 'if not data_dir or "${" in data_dir:\n    return Path.home() / ".config" / "swarm-dev-core" / "e2e-sdlc"\n# app.html resolves via Path(__file__).resolve().parent / "assets" / "app.html"',
+              validation: "Guards against Antigravity hosts or manual invocations that pass literal \"${PLUGIN_DATA}\" or omit --data-dir.",
+              effect: "Server never writes a literal '${PLUGIN_DATA}' directory inside a target git repo; durable state stays isolated cleanly.",
+              frs: ["FR-021", "FR-022", "US5"]
+            }
+          ]
+        }
+      ];
+
+      // =========================================================================
+      // DATA: TAB 3 — RESILIENCE, SECURITY & CONSTITUTION GATES
+      // =========================================================================
+      const COUNCIL_AMENDMENTS = [
+        {
+          id: "C1",
+          title: "1. Cross-Process Store Locking & Disk Re-Read",
+          origin: "TL #1 + QA + FA",
+          files: ["sdlc_mcp/store.py", "tests/test_sdlc_mcp_store.py"],
+          mitigation: "JsonStateStore acquires intra-process threading.RLock + cross-process sidecar state.json.lock (msvcrt.locking on Windows / fcntl.flock on POSIX), re-reads state.json from disk inside the lock before mutating, writes state.json.bak + tempfile + fsync + 5x retry os.replace (WinError 5/32), and is verified with a two-process lost-update test."
+        },
+        {
+          id: "C2",
+          title: "2. Non-Blocking Cold/Expired PR State (< 1s)",
+          origin: "QA #1 + TL + FA",
+          files: ["sdlc_mcp/service.py", "sdlc_mcp/git_gh.py", "mcp-apps/e2e-sdlc-ui/src/hooks/useAdaptivePolling.ts", "tests/test_sdlc_mcp_git_gh.py"],
+          mitigation: "open_sdlc_cockpit and app_get_snapshot(refresh_pr=False) never invoke gh synchronously on cold/expired cache—returning cached PR or pr.state=\"pending\" immediately (< 1s, SC-002). UI single-flight polling triggers app_get_snapshot(refresh_pr=True) executed off-loop via anyio.to_thread.run_sync, verified with a stalled-gh < 1s test."
+        },
+        {
+          id: "C3",
+          title: "3. Portable Plugin Launcher Contract & Linux CI Parity",
+          origin: "TL #2 + QA #3",
+          files: ["scripts/link-global-skills.ps1", "sdlc_mcp/plugin_sync.py", "sdlc_mcp/store.py", "tests/test_link_global_skills_mcp.py"],
+          mitigation: "link-global-skills.ps1 preserves -PluginSkillsDir and config/*.json, mirrors skills/ and sdlc_mcp/ via robocopy /MIR, and calls cross-platform plugin_sync.py to merge ONLY mcpServers[\"e2e_sdlc\"] (uv run --no-project --with mcp>=2.3.0 --with pydantic>=2.6.0, PYTHONPATH=${PLUGIN_ROOT}, --data-dir ${PLUGIN_DATA}). store.py falls back on literal '${'. Merge/portability tested on Linux & Windows CI; robocopy E2E gated to win32."
+        },
+        {
+          id: "C4",
+          title: "4. Uniform Wire Contracts & RunStatus Rules",
+          origin: "QA #2 + FA + TL",
+          files: ["sdlc_mcp/models.py", "specs/001-e2e-sdlc-mcp-app/data-model.md", "contracts/mcp-tools-contract.md", "mcp-apps/e2e-sdlc-ui/src/types.ts"],
+          mitigation: "Added initial_preset_id: str | None to CockpitSnapshot, explicit Pydantic return models for all 7 app_* tools, preset_name_conflict error code, uniform {ok, error_code, error_message} envelope (never MCP isError=True for validation errors), and deterministic RunStatus derivation in report_sdlc_phase."
+        },
+        {
+          id: "C5",
+          title: "5. Telemetry Merge Scoping & waiting_approval Exemption",
+          origin: "FA #2 + QA #4",
+          files: ["sdlc_mcp/inference.py", "tests/test_sdlc_mcp_inference.py"],
+          mitigation: "waiting_approval at Phase 5.5 is NEVER marked stale (shows age hint, remains dismissible via app_clear_stale_telemetry, superseded once Phase 6/7 artifacts exist). Stale running runs (> 1800s) flag ONLY current_phase without masking completed filesystem phases. feature_dir == \"\" matches only while non-stale and overlays only Phases 0..2."
+        },
+        {
+          id: "C6",
+          title: "6. US2 AC1 Deterministic Fixture Parity (13 Milestones)",
+          origin: "FA #1 + QA",
+          files: ["specs/001-e2e-sdlc-mcp-app/spec.md", "tests/test_sdlc_mcp_inference.py"],
+          mitigation: "Updated US2 AC1 starting state with filled .specify/memory/constitution.md and checklists/requirements.md, and enumerated expected statuses for all 13 milestones: Phases 0..8 completed, Phase 9 in_progress (3/5 = 60%), Phases 10..11 idle."
+        },
+        {
+          id: "C7",
+          title: "7. Payload Budget, Optional [mcp] Extra & Packaging Hygiene",
+          origin: "TL + QA + FA",
+          files: ["pyproject.toml", "sdlc_mcp/command_builder.py", "mcp-apps/e2e-sdlc-ui/src/lib/command.ts", "tests/test_sdlc_mcp_server.py"],
+          mitigation: "Standardized on 13 milestones, unified < 64 KiB snapshot budget (prompt_text <= 1500, recent_launches.command <= 400), moved mcp>=2.3.0 to [mcp] extra (+ dev), excluded node_modules/dist from sdist, defined 4 golden escaping vectors, and added wheel/CSP/<500 KiB checks on sdlc_mcp/assets/app.html."
+        }
+      ];
+
+      const BOOST_SAFEGUARDS = [
+        {
+          scenario: "Cold Start ({} on global vs aux_pane, Cold PR)",
+          vector: "Global os.getcwd() may resolve inside ~/.gemini/config/plugins/; message & toggle-aux-pane unavailable; synchronous 6s gh call violates SC-002 < 1s.",
+          safeguard: "resolve_default_repo() excludes .gemini/config/plugins/ and requires .specify/ or .git/; entrypoints return pr.state=\"pending\" in <1s; UI gates sendMessage, target:\"new\", and toggle-aux-pane on getHostCapabilities().",
+          lens: "State Sim #1 · Lens 2/3"
+        },
+        {
+          scenario: "Concurrent Multi-Process Store & Polling",
+          vector: "Separate stdio server processes overwrite state.json; Windows AV/file locks cause PermissionError on os.replace; eager polling breaches 4-call cap.",
+          safeguard: "threading.RLock + state.json.lock (msvcrt/fcntl) + disk re-read inside lock + .bak + 5x retry os.replace; React useAdaptivePolling enforces single inFlightRef lock.",
+          lens: "State Sim #2 · Lens 1/2"
+        },
+        {
+          scenario: "Subprocess & Path Security Boundaries",
+          vector: "Relative '..' in prompt_file probes arbitrary host files; inline --prompt quotes/newlines or git/gh args risk shell injection; Windows console flashes.",
+          safeguard: "CommandBuilder rejects NUL/control bytes, confines relative prompt_file checks via is_relative_to(repo_path), returns None + warning for external paths; subprocess uses shell=False, stdin=DEVNULL, CREATE_NO_WINDOW, 3s/6s timeouts.",
+          lens: "State Sim #3 · Lens 3"
+        },
+        {
+          scenario: "Degraded gh, Stale Runs & tasks.md Parsing",
+          vector: "Offline/unauth gh stalls UI; uniform staleness mislabels Phase 5.5 waiting_approval; feature_dir=\"\" bleeds across features; fenced code blocks skew task counts.",
+          safeguard: "20s PR TTL cache degrades to \"unavailable\"; waiting_approval excluded from staleness; feature_dir=\"\" scoped to non-stale Phases 0..2; tasks.md skips fenced code blocks and guards total==0 -> 0%.",
+          lens: "State Sim #4 · Lens 2"
+        },
+        {
+          scenario: "Host CSP, Sudden Teardown & Payload Bloat",
+          vector: "Isolated ui:// iframe lacks teardown lifecycle, forbids external CDNs / browser WebStorage, and rejects >1 MiB trajectory payloads.",
+          safeguard: "Eager server-side persistence on every mutation; single Vite bundle (<500 KiB, default-src 'none'); bounded store collections (10/25/20/25/30) keep CockpitSnapshot < 64 KiB.",
+          lens: "Lens 1 · Lens 3"
+        }
+      ];
+
+      const CONSTITUTION_GATES = [
+        {
+          id: "I",
+          name: "Global Skills Single Source of Truth",
+          status: "PASS",
+          design: "skills/e2e-sdlc/SKILL.md stays exclusively in skills/ and mirrors to $HOME/.gemini/config/plugins/swarm-dev-core/skills/e2e-sdlc via scripts/link-global-skills.ps1 using real directories (zero junctions, zero copies in .agents/skills/ or external repos)."
+        },
+        {
+          id: "II",
+          name: "Environment & Machine Isolation",
+          status: "PASS",
+          design: "Generated mcp_config.json uses portable ${PLUGIN_ROOT} and ${PLUGIN_DATA} tokens only (zero user home or drive paths in git); existing swarm-dev-core/config/*.json files preserved untouched; store.py falls back cleanly when --data-dir has literal '${'."
+        },
+        {
+          id: "III",
+          name: "Test & CI Parity",
+          status: "PASS",
+          design: "Pre-built sdlc_mcp/assets/app.html is committed inside Hatchling package data (pyproject.toml), mcp>=2.3.0 is isolated in [mcp] extra (+ dev), and sdist excludes node_modules/dist so Python 3.11 & 3.12 CI (pytest + python -m build) needs zero Node.js."
+        },
+        {
+          id: "IV",
+          name: "MCP Apps Security, CSP & State Resilience",
+          status: "PASS",
+          design: "Uses MCPServer + Apps (ui://e2e-sdlc/app.html, text/html;profile=mcp-app, <500 KiB), strict default-src 'none' without CDNs or browser storage, cross-process locked state.json persistence, capability gating, empty {} support, <=1 active poll, and <64 KiB snapshots."
+        },
+        {
+          id: "V",
+          name: "Non-Blocking Subprocess & Graceful Degradation",
+          status: "PASS",
+          design: "git (3s) & gh (6s) execute off the event loop (anyio.to_thread.run_sync) with shell=False, stdin=DEVNULL, CREATE_NO_WINDOW, explicit cwd, 20s PR cache, <1s cold pending placeholder, unavailable fallback, and silent degradation for optional SKILL.md hooks."
+        }
+      ];
+
+      const FR_MATRIX = [
+        { fr: "FR-001", us: "US4", desc: "Unified UI entrypoints (aux_pane, global, inline-launcher, inline-status)", impl: "sdlc_mcp/server.py, App.tsx, InlineCards.tsx", test: "test_sdlc_mcp_server.py" },
+        { fr: "FR-002", us: "US4", desc: "Empty {} entrypoint inputs resolve safely (excl. .gemini/config/plugins/)", impl: "sdlc_mcp/server.py, sdlc_mcp/service.py", test: "test_sdlc_mcp_server.py" },
+        { fr: "FR-003", us: "US1", desc: "Inspect .specify/ readiness & copyable specify init command", impl: "sdlc_mcp/inference.py, LauncherView.tsx", test: "test_sdlc_mcp_inference.py, LauncherView.test.tsx" },
+        { fr: "FR-004", us: "US1", desc: "Select --full vs --no-optionals & toggle 6 optional flags", impl: "sdlc_mcp/command_builder.py, LauncherView.tsx", test: "test_sdlc_mcp_command.py, command.test.ts" },
+        { fr: "FR-005", us: "US1", desc: "Enforce --no-optionals clears boost/council & auto-approve+no-visuals warning", impl: "sdlc_mcp/command_builder.py, lib/command.ts", test: "test_sdlc_mcp_command.py, command.test.ts" },
+        { fr: "FR-006", us: "US1", desc: "Mutually exclusive inline/file --prompt + is_relative_to + golden escaping", impl: "sdlc_mcp/command_builder.py, lib/command.ts", test: "test_sdlc_mcp_command.py, command.test.ts" },
+        { fr: "FR-007", us: "US1", desc: "Durable CRUD for up to 25 named presets (preset_name_conflict, max_presets_reached)", impl: "sdlc_mcp/store.py, PresetManager.tsx", test: "test_sdlc_mcp_store.py" },
+        { fr: "FR-008", us: "US1", desc: "Capability-gated Run in This Chat & Run in Background (target: new)", impl: "lib/hostBridge.ts, LauncherView.tsx, server.py", test: "LauncherView.test.tsx" },
+        { fr: "FR-009", us: "US4", desc: "Hide chat-dispatch on global sidebar; emphasize Copy Command fallback", impl: "lib/hostBridge.ts, LauncherView.tsx", test: "LauncherView.test.tsx" },
+        { fr: "FR-010", us: "US2", desc: "Track all 13 milestones (0..11 + 5.5) with 7 explicit states", impl: "sdlc_mcp/inference.py, CockpitView.tsx", test: "test_sdlc_mcp_inference.py, CockpitView.test.tsx" },
+        { fr: "FR-011", us: "US2", desc: "Deterministic FS inference (.specify, feature.json, specs/*, tasks.md [x]/[ ])", impl: "sdlc_mcp/inference.py", test: "test_sdlc_mcp_inference.py" },
+        { fr: "FR-012", us: "US2", desc: "Non-blocking git branch, clean/dirty & changed file counts (3s timeout)", impl: "sdlc_mcp/git_gh.py, sdlc_mcp/service.py", test: "test_sdlc_mcp_git_gh.py" },
+        { fr: "FR-013", us: "US2", desc: "Cached PR/CI check (20s TTL, cold pending <1s, off-loop refresh, unavailable)", impl: "sdlc_mcp/git_gh.py, sdlc_mcp/service.py", test: "test_sdlc_mcp_git_gh.py" },
+        { fr: "FR-014", us: "US2", desc: "Switch/validate active repo path + persist up to 10 recent_repos", impl: "sdlc_mcp/store.py, sdlc_mcp/service.py", test: "test_sdlc_mcp_store.py" },
+        { fr: "FR-015", us: "US2", desc: "List Spec-Kit artifacts & open via toggle-aux-pane (fileView) or fallback toast", impl: "sdlc_mcp/inference.py, CockpitView.tsx, hostBridge.ts", test: "CockpitView.test.tsx" },
+        { fr: "FR-016", us: "US3", desc: "report_sdlc_phase (visibility: [model]) persisted eagerly under cross-process lock", impl: "sdlc_mcp/server.py, sdlc_mcp/store.py", test: "test_sdlc_mcp_store.py, test_sdlc_mcp_server.py" },
+        { fr: "FR-017", us: "US3", desc: "Hybrid merge: waiting_approval non-stale, stale current_phase only, feature_dir==\"\" 0..2", impl: "sdlc_mcp/inference.py, CockpitView.tsx", test: "test_sdlc_mcp_inference.py, CockpitView.test.tsx" },
+        { fr: "FR-018", us: "US2", desc: "Single-flight adaptive polling (1 in-flight lock, immediate PR hydrate, 3s active)", impl: "hooks/useAdaptivePolling.ts", test: "CockpitView.test.tsx" },
+        { fr: "FR-019", us: "US3", desc: "Optional SKILL.md Phase 0 & transition hooks with silent zero-MCP degradation", impl: "skills/e2e-sdlc/SKILL.md", test: "test_e2e_sdlc_skill.py" },
+        { fr: "FR-020", us: "US4", desc: "Single self-contained CSP HTML bundle (<500 KiB, zero CDNs/storage, themechange)", impl: "mcp-apps/e2e-sdlc-ui/, sdlc_mcp/assets/app.html", test: "test_sdlc_mcp_server.py" },
+        { fr: "FR-021", us: "US5", desc: "Portable swarm-dev-core sync via link-global-skills.ps1 + plugin_sync.py", impl: "scripts/link-global-skills.ps1, sdlc_mcp/plugin_sync.py", test: "test_link_global_skills_mcp.py" },
+        { fr: "FR-022", us: "US5", desc: "SDLC_MCP_APP_HTML dev override with packaged assets/app.html fallback", impl: "sdlc_mcp/server.py", test: "test_sdlc_mcp_server.py" }
+      ];
+
+      // =========================================================================
+      // STATE
+      // =========================================================================
+      const state = {
+        activeTab: "topology",
+        topologyMode: "after",
+        selectedNodeId: "srv-server",
+        flowScenarioId: "launch",
+        flowStepIndex: 0,
+        frStoryFilter: "ALL",
+        frSearch: ""
+      };
+
+      // =========================================================================
+      // RENDER HEADER KPIs & TABS
+      // =========================================================================
+      function renderHeader() {
+        const kpiEl = document.getElementById("kpi-strip");
+        kpiEl.innerHTML = KPIS.map((k) => `
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg px-3 py-2 min-w-[130px]">
+            <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">${escapeHtml(k.label)}</div>
+            <div class="text-base font-bold text-[var(--foreground)] mt-0.5">${escapeHtml(k.value)}</div>
+            <div class="mono text-[11px] text-[var(--muted-foreground)] truncate">${escapeHtml(k.sub)}</div>
+          </div>
+        `).join("");
+
+        const tabsEl = document.getElementById("main-tabs");
+        tabsEl.innerHTML = TABS.map((t) => {
+          const active = state.activeTab === t.id;
+          const cls = active
+            ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold"
+            : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]";
+          return `<button type="button" data-tab-id="${escapeHtml(t.id)}" class="px-3.5 py-2 rounded-lg border text-sm transition-colors ${cls}">${escapeHtml(t.label)}</button>`;
+        }).join("");
+      }
+
+      // =========================================================================
+      // RENDER TAB 1: SYSTEM TOPOLOGY (BEFORE vs AFTER)
+      // =========================================================================
+      function renderTopologyTab() {
+        const modeData = TOPOLOGY_MODES[state.topologyMode];
+        const nodes = modeData.nodes;
+        let selected = nodes.find((n) => n.id === state.selectedNodeId);
+        if (!selected) {
+          selected = nodes[0];
+          state.selectedNodeId = selected.id;
+        }
+
+        const svgLanes = SWIMLANES.map((lane) => `
+          <g>
+            <rect x="8" y="${lane.y}" width="944" height="${lane.h}" rx="8"
+                  fill="var(--content)" fill-opacity="0.72"
+                  stroke="var(--border)" stroke-width="1" />
+            <rect x="8" y="${lane.y}" width="128" height="${lane.h}" rx="8"
+                  fill="var(--sidebar)" fill-opacity="0.85"
+                  stroke="var(--border)" stroke-width="1" />
+            <text x="72" y="${lane.y + lane.h / 2 + 4}" text-anchor="middle"
+                  fill="var(--muted-foreground)" font-size="9.5" font-weight="700"
+                  letter-spacing="0.06em" font-family="ui-sans-serif, system-ui, sans-serif">${escapeHtml(lane.label)}</text>
+          </g>
+        `).join("");
+
+        const svgEdges = modeData.edges.map((e) => `
+          <line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}"
+                stroke="var(--muted-foreground)" stroke-opacity="0.55" stroke-width="1.4"
+                stroke-dasharray="4 3" marker-end="url(#arch-arrow)" />
+        `).join("");
+
+        const svgNodes = nodes.map((n) => {
+          const isSel = n.id === selected.id;
+          const accent = statusColorVar(n.status);
+          const dash = n.status === "ABSENT" ? 'stroke-dasharray="5 3"' : "";
+          const strokeColor = isSel ? "var(--primary)" : accent;
+          const strokeW = isSel ? "2.4" : "1.5";
+          const fillOpacity = n.status === "ABSENT" ? "0.45" : "0.96";
+          const cx = n.x + n.w / 2;
+          const cy = n.y + n.h / 2;
+          const badgeW = Math.min(72, Math.max(48, n.status.length * 7 + 16));
+          const titleFontSize = n.title.length > 23 && n.w <= 220 ? 10 : 11;
+          const maxTitleChars = Math.floor((n.w - 18) / (titleFontSize * 0.56));
+          const maxSubChars = Math.floor((n.w - 18) / 5.4);
+          const titleDisplay = n.title.length > maxTitleChars ? n.title.slice(0, Math.max(8, maxTitleChars - 1)) + "…" : n.title;
+          const subDisplay = n.sub.length > maxSubChars ? n.sub.slice(0, Math.max(8, maxSubChars - 1)) + "…" : n.sub;
+
+          return `
+            <g class="arch-node" role="button" tabindex="0" data-node-id="${escapeHtml(n.id)}" aria-label="${escapeHtml(n.title)} (${escapeHtml(n.status)})">
+              <title>${escapeHtml(n.title)} — ${escapeHtml(n.sub)}</title>
+              ${isSel ? `<rect x="${n.x - 3}" y="${n.y - 3}" width="${n.w + 6}" height="${n.h + 6}" rx="10" fill="none" stroke="var(--primary)" stroke-opacity="0.35" stroke-width="4" />` : ""}
+              <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="7"
+                    fill="var(--card)" fill-opacity="${fillOpacity}"
+                    stroke="${strokeColor}" stroke-width="${strokeW}" ${dash} />
+              <rect x="${n.x + n.w - badgeW - 6}" y="${n.y + 6}" width="${badgeW}" height="15" rx="7.5"
+                    fill="${accent}" fill-opacity="0.16" stroke="${accent}" stroke-width="0.9" />
+              <text x="${n.x + n.w - badgeW / 2 - 6}" y="${n.y + 16.5}" text-anchor="middle"
+                    fill="${accent}" font-size="8.5" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">${escapeHtml(n.status)}</text>
+              <text x="${n.x + 10}" y="${cy - 2}" text-anchor="start"
+                    fill="var(--foreground)" font-size="${titleFontSize}" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">${escapeHtml(titleDisplay)}</text>
+              <text x="${n.x + 10}" y="${cy + 15}" text-anchor="start"
+                    fill="var(--muted-foreground)" font-size="9" font-family="ui-monospace, monospace">${escapeHtml(subDisplay)}</text>
+            </g>
+          `;
+        }).join("");
+
+        const inspectorHtml = `
+          <aside class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+            <div class="flex items-start justify-between gap-2 pb-3 border-b border-[var(--border)]">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">Node Inspector</div>
+                <h3 class="text-base font-bold text-[var(--foreground)] mt-0.5">${escapeHtml(selected.title)}</h3>
+                <div class="mono text-xs text-[var(--muted-foreground)] mt-0.5">${escapeHtml(selected.sub)}</div>
+              </div>
+              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full border shrink-0" style="${badgeStyle(selected.status)}">${escapeHtml(selected.status)}</span>
+            </div>
+
+            <p class="text-xs leading-relaxed text-[var(--foreground)]">${escapeHtml(selected.notes)}</p>
+
+            <div class="space-y-1.5">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Repository &amp; Plugin File Paths</div>
+              <ul class="space-y-1">
+                ${selected.files.map((f) => `<li class="mono text-xs px-2 py-1 rounded bg-[var(--content)] border border-[var(--border)] text-[var(--code-foreground)] break-all">${escapeHtml(f)}</li>`).join("")}
+              </ul>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Schemas, Tools &amp; Contracts</div>
+              <ul class="space-y-1.5 text-xs text-[var(--foreground)]">
+                ${selected.contracts.map((c) => `<li class="flex items-start gap-2"><span class="text-[var(--primary)] font-bold">•</span><span>${escapeHtml(c)}</span></li>`).join("")}
+              </ul>
+            </div>
+
+            <div class="space-y-1.5 pt-2 border-t border-[var(--border)]">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Traceability Links</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${selected.stories.map((s) => `<span class="mono text-[11px] font-semibold px-2 py-0.5 rounded border" style="${badgeStyle("PRIMARY")}">${escapeHtml(s)}</span>`).join("")}
+                ${selected.frs.map((fr) => `<span class="mono text-[11px] px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)]">${escapeHtml(fr)}</span>`).join("")}
+              </div>
+            </div>
+          </aside>
+        `;
+
+        return `
+          <section class="space-y-4">
+            <!-- Controls & Legend Bar -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mr-1">Architecture State:</span>
+                <button type="button" data-topo-mode="before" class="px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${state.topologyMode === "before" ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]" : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)]"}">
+                  Current (Before)
+                </button>
+                <button type="button" data-topo-mode="after" class="px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${state.topologyMode === "after" ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]" : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)]"}">
+                  Proposed (After)
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="px-2 py-0.5 rounded-full border font-semibold" style="${badgeStyle("NEW")}">NEW</span>
+                <span class="px-2 py-0.5 rounded-full border font-semibold" style="${badgeStyle("MODIFIED")}">MODIFIED</span>
+                <span class="px-2 py-0.5 rounded-full border font-semibold" style="${badgeStyle("EXISTING")}">EXISTING / UNCHANGED</span>
+                <span class="px-2 py-0.5 rounded-full border font-semibold" style="${badgeStyle("ABSENT")}">ABSENT (BEFORE)</span>
+              </div>
+            </div>
+
+            <div class="bg-[var(--content)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-xs text-[var(--foreground)]">
+              ${escapeHtml(modeData.banner)} <span class="text-[var(--muted-foreground)]">Click any SVG node to inspect file paths, contracts, and FR linkages.</span>
+            </div>
+
+            <!-- Diagram + Inspector Grid -->
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+              <div class="xl:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 overflow-x-auto">
+                <svg viewBox="0 0 960 520" class="w-full h-auto min-w-[680px]" role="img" aria-label="System Topology Diagram">
+                  <defs>
+                    <marker id="arch-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)" fill-opacity="0.7" />
+                    </marker>
+                  </defs>
+                  ${svgLanes}
+                  ${svgEdges}
+                  ${svgNodes}
+                </svg>
+              </div>
+              <div class="xl:col-span-4">
+                ${inspectorHtml}
+              </div>
+            </div>
+          </section>
+        `;
+      }
+
+      // =========================================================================
+      // DATA & RENDER TAB 2: INTERACTIVE DATA & SEQUENCE FLOW
+      // =========================================================================
+      function renderSequenceTab() {
+        const scenario = FLOW_SCENARIOS.find((s) => s.id === state.flowScenarioId) || FLOW_SCENARIOS[0];
+        if (state.flowStepIndex >= scenario.steps.length) state.flowStepIndex = 0;
+        if (state.flowStepIndex < 0) state.flowStepIndex = scenario.steps.length - 1;
+        const step = scenario.steps[state.flowStepIndex];
+
+        const scenarioButtons = FLOW_SCENARIOS.map((sc) => {
+          const active = sc.id === scenario.id;
+          const cls = active
+            ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold"
+            : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]";
+          return `<button type="button" data-scenario-id="${escapeHtml(sc.id)}" class="px-3 py-1.5 rounded-lg border text-xs transition-colors ${cls}">${escapeHtml(sc.label)}</button>`;
+        }).join("");
+
+        // Build Sequence SVG (viewBox 0 0 960 250)
+        const actors = scenario.actors;
+        const colW = 166;
+        const gap = (920 - actors.length * colW) / Math.max(1, actors.length - 1);
+        const actorPos = {};
+        const actorBoxes = actors.map((a, idx) => {
+          const x = 20 + idx * (colW + gap);
+          const cx = x + colW / 2;
+          actorPos[a.id] = cx;
+          const isFrom = step.from === a.id;
+          const isTo = step.to === a.id;
+          const isActive = isFrom || isTo;
+          const stroke = isFrom ? "var(--primary)" : isTo ? "var(--success)" : "var(--border)";
+          const sw = isActive ? "2.4" : "1.2";
+          const roleTag = isFrom && isTo ? "SELF" : isFrom ? "SENDER" : isTo ? "TARGET" : "";
+          return `
+            <g>
+              <line x1="${cx}" y1="68" x2="${cx}" y2="232" stroke="${isActive ? stroke : "var(--border)"}" stroke-width="${isActive ? "2" : "1.2"}" stroke-dasharray="4 4" />
+              <rect x="${x}" y="14" width="${colW}" height="54" rx="8" fill="var(--card)" stroke="${stroke}" stroke-width="${sw}" />
+              ${roleTag ? `<rect x="${cx - 28}" y="4" width="56" height="14" rx="7" fill="${stroke}" /><text x="${cx}" y="14" text-anchor="middle" fill="var(--primary-foreground)" font-size="8.5" font-weight="700" font-family="ui-sans-serif, system-ui">${roleTag}</text>` : ""}
+              <text x="${cx}" y="37" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="700" font-family="ui-sans-serif, system-ui">${escapeHtml(a.label)}</text>
+              <text x="${cx}" y="53" text-anchor="middle" fill="var(--muted-foreground)" font-size="9" font-family="ui-monospace, monospace">${escapeHtml(a.sub)}</text>
+            </g>
+          `;
+        }).join("");
+
+        const stepLines = scenario.steps.map((st, idx) => {
+          const y = 92 + idx * 30;
+          const x1 = actorPos[st.from];
+          const x2 = actorPos[st.to];
+          const isCurrent = idx === state.flowStepIndex;
+          const isPast = idx < state.flowStepIndex;
+          const color = isCurrent ? "var(--primary)" : isPast ? "var(--success)" : "var(--muted-foreground)";
+          const opacity = isCurrent ? "1" : isPast ? "0.7" : "0.38";
+          const sw = isCurrent ? "2.6" : "1.3";
+
+          let connector = "";
+          if (st.from === st.to) {
+            connector = `<path d="M ${x1} ${y} C ${x1 + 54} ${y - 8}, ${x1 + 54} ${y + 14}, ${x1 + 4} ${y + 10}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-opacity="${opacity}" marker-end="url(#seq-arrow-${isCurrent ? "active" : "dim"})" />`;
+          } else {
+            connector = `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${color}" stroke-width="${sw}" stroke-opacity="${opacity}" marker-end="url(#seq-arrow-${isCurrent ? "active" : "dim"})" />`;
+          }
+          const midX = st.from === st.to ? x1 + 60 : (x1 + x2) / 2;
+          const pillW = Math.max(190, Math.min(310, st.title.length * 5.7 + 22));
+          const pillX = Math.max(18, Math.min(942 - pillW, midX - pillW / 2));
+          const textX = pillX + pillW / 2;
+          return `
+            <g class="seq-actor" data-step-idx="${idx}" role="button" tabindex="0">
+              ${isCurrent ? `<rect x="14" y="${y - 13}" width="932" height="26" rx="5" fill="var(--primary)" fill-opacity="0.08" />` : ""}
+              ${connector}
+              <rect x="${pillX}" y="${y - 11}" width="${pillW}" height="17" rx="4" fill="var(--content)" stroke="${isCurrent ? "var(--primary)" : "var(--border)"}" stroke-width="0.9" />
+              <text x="${textX}" y="${y + 1}" text-anchor="middle" fill="${isCurrent ? "var(--foreground)" : "var(--muted-foreground)"}" font-size="9.5" font-weight="${isCurrent ? "700" : "500"}" font-family="ui-sans-serif, system-ui">${escapeHtml(st.title)}</text>
+            </g>
+          `;
+        }).join("");
+
+        const stepPills = scenario.steps.map((st, idx) => {
+          const active = idx === state.flowStepIndex;
+          const cls = active
+            ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold"
+            : "bg-[var(--content)] text-[var(--foreground)] border-[var(--border)]";
+          return `<button type="button" data-step-idx="${idx}" class="px-2.5 py-1.5 rounded-lg border text-xs ${cls}">${escapeHtml(st.title)}</button>`;
+        }).join("");
+
+        return `
+          <section class="space-y-4">
+            <!-- Scenario Selector -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap gap-2">${scenarioButtons}</div>
+                <div class="flex items-center gap-2">
+                  <button type="button" data-step-nav="prev" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)]">&larr; Prev</button>
+                  <span class="mono text-xs text-[var(--muted-foreground)] px-1">Step ${state.flowStepIndex + 1} / ${scenario.steps.length}</span>
+                  <button type="button" data-step-nav="next" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)]">Next &rarr;</button>
+                </div>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)]">${escapeHtml(scenario.summary)}</p>
+            </div>
+
+            <!-- Interactive Sequence Diagram -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 overflow-x-auto">
+              <svg viewBox="0 0 960 250" class="w-full h-auto min-w-[680px]" role="img" aria-label="Sequence Flow Diagram">
+                <defs>
+                  <marker id="seq-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+                  </marker>
+                  <marker id="seq-arrow-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)" />
+                  </marker>
+                </defs>
+                ${actorBoxes}
+                ${stepLines}
+              </svg>
+            </div>
+
+            <!-- Step Pills -->
+            <div class="flex flex-wrap gap-2">${stepPills}</div>
+
+            <!-- Active Step Detail Card -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-bold text-[var(--foreground)]">${escapeHtml(step.title)}</h3>
+                  <span class="mono text-[11px] px-2.5 py-0.5 rounded-full border" style="${badgeStyle("PRIMARY")}">${escapeHtml(step.transport)}</span>
+                </div>
+                <pre class="mono text-xs p-3 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--code-foreground)] overflow-x-auto leading-relaxed">${escapeHtml(step.payload)}</pre>
+              </div>
+              <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Schema Validation &amp; Guards</div>
+                  <p class="text-xs text-[var(--foreground)] mt-1 leading-relaxed">${escapeHtml(step.validation)}</p>
+                </div>
+                <div class="pt-2 border-t border-[var(--border)]">
+                  <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Persistence / Cache / UI Effect</div>
+                  <p class="text-xs text-[var(--foreground)] mt-1 leading-relaxed">${escapeHtml(step.effect)}</p>
+                </div>
+                <div class="pt-2 border-t border-[var(--border)] flex flex-wrap gap-1.5">
+                  ${step.frs.map((id) => `<span class="mono text-[11px] px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)]">${escapeHtml(id)}</span>`).join("")}
+                </div>
+              </div>
+            </div>
+          </section>
+        `;
+      }
+
+      // =========================================================================
+      // RENDER TAB 3: RESILIENCE, SECURITY & CONSTITUTION GATES
+      // =========================================================================
+      function renderResilienceTab() {
+        const stories = ["ALL", "US1", "US2", "US3", "US4", "US5"];
+        const q = state.frSearch.trim().toLowerCase();
+        const filteredFrs = FR_MATRIX.filter((row) => {
+          const matchStory = state.frStoryFilter === "ALL" || row.us === state.frStoryFilter;
+          const matchSearch = !q ||
+            row.fr.toLowerCase().includes(q) ||
+            row.desc.toLowerCase().includes(q) ||
+            row.impl.toLowerCase().includes(q) ||
+            row.test.toLowerCase().includes(q);
+          return matchStory && matchSearch;
+        });
+
+        return `
+          <section class="space-y-5">
+            <!-- 1. Constitution Principles -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-bold text-[var(--foreground)]">Constitution Compliance Gates (.specify/memory/constitution.md v1.0.0)</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">All 5 principles verified PASS with zero complexity exceptions required.</p>
+                </div>
+                <span class="text-xs font-bold px-3 py-1 rounded-full border" style="${badgeStyle("PASS")}">5 / 5 PASS</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+                ${CONSTITUTION_GATES.map((g) => `
+                  <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-2 flex flex-col justify-between">
+                    <div class="space-y-1.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="mono text-xs font-bold text-[var(--primary)]">Principle ${escapeHtml(g.id)}</span>
+                        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full border" style="${badgeStyle(g.status)}">${escapeHtml(g.status)}</span>
+                      </div>
+                      <h3 class="text-xs font-bold text-[var(--foreground)]">${escapeHtml(g.name)}</h3>
+                      <p class="text-[11px] leading-relaxed text-[var(--muted-foreground)]">${escapeHtml(g.design)}</p>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <!-- 2. All 7 Council Compromise Amendments -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-bold text-[var(--foreground)]">Architect Council Compromise Adopted (All 7 Amendments)</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">Operator-approved fixes across Functional Architect (FA), Technical Lead (TL), and Quality Assurance (QA) integrated into spec, data-model, contracts, and plan.</p>
+                </div>
+                <span class="text-xs font-bold px-3 py-1 rounded-full border" style="${badgeStyle("PASS")}">7 / 7 ADOPTED</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                ${COUNCIL_AMENDMENTS.map((c) => `
+                  <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3.5 space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <h3 class="text-xs font-bold text-[var(--foreground)]">${escapeHtml(c.title)}</h3>
+                      <span class="mono text-[10px] px-2 py-0.5 rounded-full border shrink-0" style="${badgeStyle("MODIFIED")}">${escapeHtml(c.origin)}</span>
+                    </div>
+                    <p class="text-xs leading-relaxed text-[var(--muted-foreground)]">${escapeHtml(c.mitigation)}</p>
+                    <div class="flex flex-wrap gap-1 pt-1">
+                      ${c.files.map((f) => `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--code-foreground)]">${escapeHtml(f)}</span>`).join("")}
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <!-- 3. --boost Adversarial Audit & State Simulation -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+              <div>
+                <h2 class="text-base font-bold text-[var(--foreground)]">--boost Adversarial Audit &amp; Resilience Matrix</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">5-step sequential state simulation and 4-lens security/reliability audit findings &amp; implemented architectural guards.</p>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                      <th class="py-2 pr-3 font-semibold">Scenario / Vector</th>
+                      <th class="py-2 px-3 font-semibold">Failure / Threat Identified</th>
+                      <th class="py-2 px-3 font-semibold">Architectural Safeguard</th>
+                      <th class="py-2 pl-3 font-semibold">Audit Lens</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[var(--border)]">
+                    ${BOOST_SAFEGUARDS.map((b) => `
+                      <tr>
+                        <td class="py-2.5 pr-3 font-semibold text-[var(--foreground)] align-top whitespace-nowrap">${escapeHtml(b.scenario)}</td>
+                        <td class="py-2.5 px-3 text-[var(--muted-foreground)] align-top">${escapeHtml(b.vector)}</td>
+                        <td class="py-2.5 px-3 text-[var(--foreground)] align-top">${escapeHtml(b.safeguard)}</td>
+                        <td class="py-2.5 pl-3 align-top whitespace-nowrap"><span class="mono text-[11px] px-2 py-0.5 rounded border" style="${badgeStyle("PRIMARY")}">${escapeHtml(b.lens)}</span></td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 4. FR-001 .. FR-022 Traceability Matrix -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 class="text-base font-bold text-[var(--foreground)]">Functional Requirements Coverage Matrix (FR-001 .. FR-022)</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">Showing ${filteredFrs.length} of ${FR_MATRIX.length} requirements mapped to User Stories, implementation files, and test suites.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <div class="flex flex-wrap gap-1">
+                    ${stories.map((st) => `
+                      <button type="button" data-fr-story="${escapeHtml(st)}" class="mono px-2.5 py-1 rounded-md border text-xs ${state.frStoryFilter === st ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold" : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)]"}">${escapeHtml(st)}</button>
+                    `).join("")}
+                  </div>
+                  <input id="fr-search-input" type="search" placeholder="Filter FR, file, test..." value="${escapeHtml(state.frSearch)}"
+                         class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] text-xs text-[var(--foreground)] placeholder:text-[var(--placeholder)]" />
+                </div>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                      <th class="py-2 pr-3 font-semibold">ID</th>
+                      <th class="py-2 px-2 font-semibold">Story</th>
+                      <th class="py-2 px-3 font-semibold">Requirement</th>
+                      <th class="py-2 px-3 font-semibold">Implementation Files</th>
+                      <th class="py-2 pl-3 font-semibold">Verifying Tests</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[var(--border)]">
+                    ${filteredFrs.map((r) => `
+                      <tr>
+                        <td class="py-2 pr-3 mono font-bold text-[var(--primary)] whitespace-nowrap">${escapeHtml(r.fr)}</td>
+                        <td class="py-2 px-2 whitespace-nowrap"><span class="mono text-[11px] px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)]">${escapeHtml(r.us)}</span></td>
+                        <td class="py-2 px-3 text-[var(--foreground)]">${escapeHtml(r.desc)}</td>
+                        <td class="py-2 px-3 mono text-[11px] text-[var(--code-foreground)]">${escapeHtml(r.impl)}</td>
+                        <td class="py-2 pl-3 mono text-[11px] text-[var(--muted-foreground)]">${escapeHtml(r.test)}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        `;
+      }
+
+      // =========================================================================
+      // MASTER RENDER & EVENT DELEGATION
+      // =========================================================================
+      function render() {
+        renderHeader();
+        const container = document.getElementById("tab-content");
+        if (state.activeTab === "topology") {
+          container.innerHTML = renderTopologyTab();
+        } else if (state.activeTab === "sequence") {
+          container.innerHTML = renderSequenceTab();
+        } else {
+          container.innerHTML = renderResilienceTab();
+          const searchInput = document.getElementById("fr-search-input");
+          if (searchInput) {
+            searchInput.addEventListener("input", (e) => {
+              state.frSearch = e.target.value;
+              const pos = e.target.selectionStart;
+              render();
+              const nextInput = document.getElementById("fr-search-input");
+              if (nextInput) {
+                nextInput.focus();
+                if (typeof pos === "number") nextInput.setSelectionRange(pos, pos);
+              }
+            });
+          }
+        }
+      }
+
+      document.getElementById("app").addEventListener("click", (e) => {
+        const tabBtn = e.target.closest("[data-tab-id]");
+        if (tabBtn) {
+          state.activeTab = tabBtn.getAttribute("data-tab-id");
+          render();
+          return;
+        }
+        const topoBtn = e.target.closest("[data-topo-mode]");
+        if (topoBtn) {
+          state.topologyMode = topoBtn.getAttribute("data-topo-mode");
+          render();
+          return;
+        }
+        const nodeEl = e.target.closest("[data-node-id]");
+        if (nodeEl) {
+          state.selectedNodeId = nodeEl.getAttribute("data-node-id");
+          render();
+          return;
+        }
+        const scBtn = e.target.closest("[data-scenario-id]");
+        if (scBtn) {
+          state.flowScenarioId = scBtn.getAttribute("data-scenario-id");
+          state.flowStepIndex = 0;
+          render();
+          return;
+        }
+        const stepEl = e.target.closest("[data-step-idx]");
+        if (stepEl) {
+          state.flowStepIndex = Number(stepEl.getAttribute("data-step-idx")) || 0;
+          render();
+          return;
+        }
+        const navBtn = e.target.closest("[data-step-nav]");
+        if (navBtn) {
+          const dir = navBtn.getAttribute("data-step-nav");
+          state.flowStepIndex += dir === "next" ? 1 : -1;
+          render();
+          return;
+        }
+        const frStoryBtn = e.target.closest("[data-fr-story]");
+        if (frStoryBtn) {
+          state.frStoryFilter = frStoryBtn.getAttribute("data-fr-story");
+          render();
+        }
+      });
+
+      document.getElementById("app").addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        const nodeEl = e.target.closest("[data-node-id]");
+        if (nodeEl) {
+          e.preventDefault();
+          state.selectedNodeId = nodeEl.getAttribute("data-node-id");
+          render();
+          return;
+        }
+        const stepEl = e.target.closest("[data-step-idx]");
+        if (stepEl) {
+          e.preventDefault();
+          state.flowStepIndex = Number(stepEl.getAttribute("data-step-idx")) || 0;
+          render();
+        }
+      });
+
+      window.addEventListener("themechange", render);
+
+      (function applyStandaloneFallbackIfNeeded() {
+        const cs = getComputedStyle(document.documentElement);
+        if (cs.getPropertyValue("--background").trim()) return;
+        const fallback = {
+          "--background": "#0f172a", "--content": "#0f172a", "--card": "#1e293b",
+          "--sidebar": "#111827", "--border": "#334155", "--card-border": "#334155",
+          "--foreground": "#f8fafc", "--muted-foreground": "#94a3b8",
+          "--placeholder": "#64748b", "--code-foreground": "#e2e8f0",
+          "--primary": "#38bdf8", "--primary-foreground": "#082f49",
+          "--secondary": "#1e293b", "--secondary-foreground": "#e2e8f0",
+          "--accent": "#818cf8", "--link": "#38bdf8", "--success": "#22c55e",
+          "--warning": "#f59e0b", "--error": "#ef4444",
+          "--chart-1": "#38bdf8", "--chart-2": "#34d399", "--chart-3": "#fbbf24",
+          "--chart-4": "#a78bfa", "--chart-5": "#f472b6", "--chart-6": "#fb7185"
+        };
+        for (const [k, v] of Object.entries(fallback)) {
+          document.documentElement.style.setProperty(k, v);
+        }
+      })();
+
+      render();
+    })();
+  </script>
+</body>
+</html>
