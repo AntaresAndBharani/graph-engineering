@@ -363,7 +363,7 @@ export function CockpitView({
           className="row-between"
           style={{
             paddingTop: 6,
-            borderTop: "1px solid var(--color-border-secondary, var(--sdlc-border-secondary))",
+            borderTop: "1px solid var(--bd2)",
           }}
         >
           {renderPrStatus()}
